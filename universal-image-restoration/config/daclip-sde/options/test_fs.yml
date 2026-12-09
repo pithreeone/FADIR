@@ -1,14 +1,9 @@
-name: universal-ir
+name: fadir-ds
 suffix: ~  # add suffix to saved images
 model: denoising_fs
 dc_model: ~
-# dc_model: DegradationClassifierResnet
-reg_restorer_opt: options/test_ff.yml
-##### Specify the degradation types used during the training phase
+reg_restorer_opt: options/test_ff.yml  # Stage-1 regression restorer (config + weights)
 distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
-# distortion: &deg_list [hazy,rainy_L,noisy_15,noisy_25,noisy_50]
-# distortion: &deg_list [rainy_H]
-# distortion: &deg_list ["noisy_15", "noisy_25", "noisy_50"]
 gpu_ids: [0]
 use_tiling: false
 
@@ -18,30 +13,23 @@ sde:
   schedule: cosine # linear, cosine
   eps: 0.005
   sampling_mode: posterior # ode, sde or posterior
-  sampling_noise_scheduler: constant # hard_cutoff, linear, cosine, sigmoid, constant
-  k: 0.8                 # [0, 1.0]
+  sampling_noise_scheduler: constant
+  k: 0.8
   gamma: 0.5
   sigmoid_steepness: 10
-  eta_constant: 1.0      # []
-  dc_weight: 0.05
-  
+  # Inference mode (no retraining needed):
+  #   Deterministic sampling (D.S.): eta_constant 0.0, dc_weight 0.2   <- this file
+  #   Stochastic sampling   (S.S.): eta_constant 1.0, dc_weight 0.05  -> test_fs_ss.yml
+  eta_constant: 0.0      # noise scale gamma
+  dc_weight: 0.2         # trajectory-anchoring strength rho
+
 degradation:
   # for denoising
   sigma: 25
   noise_type: G # Gaussian noise: G
 
-  # for super-resolution
-  scale: 4
-
-##### 5-task
+# test sets, defined in options/test_dataset.yml
 datasets: ["noisy_25", "rainy_L", "hazy", "low-light", "motion-blurry"]
-# datasets: ["noisy_25"]
-
-##### 3-task
-# datasets: [rainy_L,noisy_15,noisy_25,noisy_50, hazy]
-# datasets: ["low-light"]
-# datasets: ["rainy_L"]
-# datasets: ["noisy_60", "noisy_75"]
 
 #### network structures
 network_G:
@@ -58,29 +46,12 @@ network_G:
     use_image_context: true
     deg_types: *deg_list
     daclip_deg_emb: false
-    
+
     use_first_stage: true
-    context_emb_shape: 1d2d_parallel     # ['1d', '2d', '1d2d', '1d2d_parallel']
+    context_emb_shape: 1d2d_parallel
+
 #### path
 path:
   root: ./
-  pretrain_model_DC: ./experiments/daclip-sde/classifier_260214-113539/models/64000_DC.pth
-  
-  ##### 5-task
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260218-220044/models/560000_G.pth  # parallel 1D/2D (pixel-wise weight) (new largebatch-FS)
-  pretrain_model_G: ./experiments/daclip-sde/universal-ir_260218-220110/models/360000_G.pth  # parallel 1D/2D (pixel-wise weight) (new largebatch-FS) (pulled to decoder)
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260225-155039/models/600000_G.pth  # parallel 1D/2D (pixel-wise weight, no softmax) (new largebatch-FS) (pulled to decoder)
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260222-221220/models/720000_G.pth  # 1D Embedding
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260223-012407/models/560000_G.pth  # 2D Embedding
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260227-171508/models/360000_G.pth  # parallel 1D/2D (pixel-wise weight) (new largebatch-FS) (pulled to decoder, TB:23)
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_251208-091959/models/960000_G.pth  # w/o context embedding
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260303-134526/models/400000_G.pth  # w/o context embedding (Linear attention)
-
-  ##### 3-task
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260303-091232/models/210000_G.pth
-
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260223-141324/models/160000_G.pth  # OOD: train on Rainy_H
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260225-192241/models/20000_G.pth   # OOD: train on Noisy_15/25/50
-  # daclip: pretrained/daclip_ViT-B-32.pt
-  # daclip: ../../../da-clip/src/logs/daclip_ViT-B-32_b784x1_lr2e-5_e50/checkpoints/epoch_50.pt
+  pretrain_model_G: ./pretrained/fadir_diffusion.pth
   strict_load: true

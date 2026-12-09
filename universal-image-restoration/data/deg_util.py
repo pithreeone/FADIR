@@ -1018,8 +1018,14 @@ def wiener_filter_multi_channel(img, kernel, K=0.006, pad_s=20):
 ################################################################
 
 pickledUCDPsfFilename = os.path.join(os.path.dirname( __file__), "ucdpsf.pkl")
-with open(pickledUCDPsfFilename, 'rb') as pklfile:
-    ucdpsfDictionary = pickle.load(pklfile, encoding='latin1')
+ucdpsfDictionary = None
+
+def _load_ucdpsf():
+    global ucdpsfDictionary
+    if ucdpsfDictionary is None:
+        with open(pickledUCDPsfFilename, 'rb') as pklfile:
+            ucdpsfDictionary = pickle.load(pklfile, encoding='latin1')
+    return ucdpsfDictionary
 
 
 def match_dim(data, dim):
@@ -1100,7 +1106,7 @@ def fft_filter(img, kernel):
     return filtered_img
 
 def under_display_filter(img):
-    kernel = random.choice(ucdpsfDictionary).transpose(2, 0, 1)
+    kernel = random.choice(_load_ucdpsf()).transpose(2, 0, 1)
     c_filtered = [fft_filter(c, k) for c, k in zip(cv2.split(img), kernel)]
     img_filtered = cv2.merge(c_filtered)
 

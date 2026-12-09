@@ -3,25 +3,10 @@ name: universal-ir
 use_tb_logger: true
 model: denoising_fs
 distortion: 
-  ##### 5-task benchmark
   train: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
   val: [motion-blurry,hazy,low-light,noisy_25,rainy_L]
-
-  ##### 3-task benchmark
-  # train: &deg_list [hazy,rainy_L,noisy_15,noisy_25,noisy_50]
-  # val: [hazy,rainy_L,noisy_15,noisy_25,noisy_50]
-
-  ##### Task-specific
-  # train: &deg_list [rainy_H]
-  # val: [rainy_L]
-
-  ##### Out-of-Distribution
-  # train: &deg_list [rainy_H]
-  # val: [rainy_L]
-  # train: &deg_list [noisy_15,noisy_25,noisy_50]
-  # val: [noisy_60,noisy_75]
-reg_restorer_opt: options/ff.yaml
-gpu_ids: [0,5]
+reg_restorer_opt: options/test_ff.yml  # frozen Stage-1 restorer (config + weights)
+gpu_ids: [0,1]
 dataset_ratio: 10
 
 sde:
@@ -87,22 +72,9 @@ network_G:
 #### path
 path:
   root: ./
-  # pretrain_model_G: ~
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_251208-091959/models/960000_G.pth  # (baseline)
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_251226-182258/models/320000_G.pth  # 2d emb
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260112-204858/models/200000_G.pth  # 2d emb (+ large-batch, cond=FS)
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260120-154523/models/160000_G.pth
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260127-155210/models/800000_G.pth
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260127-155210/models/1000000_G.pth  # parallel 1d/2d emb
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260131-012000/models/160000_G.pth  # 1d emb
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260130-203341/models/40000_G.pth  # parallel 1d/2d emb (cond on time+deg)
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260202-163518/models/40000_G.pth
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260218-090315/models/200000_G.pth
-  # pretrain_model_G: ./experiments/daclip-sde/universal-ir_260224-012443/models/240000_G.pth
+  pretrain_model_G: ~
   strict_load: true
   resume_state: ~
-  # daclip: pretrained/daclip_ViT-B-32.pt
-  daclip: ../../../da-clip/src/logs/daclip_ViT-B-32_b784x1_lr2e-5_e50/checkpoints/epoch_50.pt
 
 #### training settings: learning rate scheme, loss
 train:

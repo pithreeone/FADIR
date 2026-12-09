@@ -3,23 +3,8 @@ name: feedforward-ir
 use_tb_logger: true
 model: feedforward
 distortion: 
-  ##### 5-task benchmark
   train: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
   val: [motion-blurry,hazy,low-light,noisy_25,rainy_L]
-
-  ##### 3-task benchmark
-  # train: &deg_list [hazy,rainy_L,noisy_15,noisy_25,noisy_50]
-  # val: [hazy,rainy_L,noisy_15,noisy_25,noisy_50]
-
-  ##### Task-specific
-  # train: &deg_list [rainy_H]
-  # val: [rainy_L]
-
-  ##### Out-of-Distribution
-  # train: &deg_list [rainy_H]
-  # val: [rainy_L]
-  # train: &deg_list [noisy_15,noisy_25,noisy_50]
-  # val: [noisy_60,noisy_75]
 
 gpu_ids: [0]
 dataset_ratio: 10
@@ -90,13 +75,6 @@ network_G:
 path:
   root: ./
   pretrain_model_G: ~
-  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260104-104038/models/720000_G.pth
-  # pretrain_model_G: ./experiments/daclip-sde/largebatch/feedforward-ir_260106-174512/models/1080000_G.pth  # large batch (deg-emb)
-  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260121-003349/models/600000_G.pth
-  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260131-122059/models/1200000_G.pth     # Hard-Attn-MoE
-  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260206-155502/models/760000_G.pth
-  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260215-105159/models/920000_G.pth
-  # pretrain_model_G: ./experiments/daclip-sde/largebatch/encoder_spatial_3/models/800000_G.pth
 
   strict_load: true
   resume_state: ~

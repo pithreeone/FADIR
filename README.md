@@ -1,7 +1,7 @@
 # FADIR: Fidelity-Aware Diffusion for All-in-One Image Restoration
 
 Official code for the paper **"Fidelity-Aware Diffusion for All-in-One Image
-Restoration"** (anonymous submission, under review).
+Restoration"**.
 
 FADIR is a two-stage all-in-one image restoration framework that unifies
 regression-based fidelity with generative diffusion:
@@ -38,8 +38,8 @@ average **PSNR 31.12 dB / SSIM 0.924** under deterministic sampling and **LPIPS
 ## Installation
 
 ```bash
-conda create -n daclip python=3.9 -y
-conda activate daclip
+conda create -n fadir python=3.9 -y
+conda activate fadir
 pip install -U pip
 pip install -r requirements.txt
 ```
@@ -60,12 +60,14 @@ Multi-GPU training uses `torchrun` (PyTorch distributed).
 
 ## Dataset preparation
 
-> **Path setup.** The dataset, checkpoint, and output paths in `options/*.yml`
-> and `script/*.sh` must be set to your environment. The Python entry points
-> resolve paths relative to their working directory, and the launch scripts
-> `cd` into `universal-image-restoration/config/daclip-sde` before running.
-> Submit the Slurm scripts from the repository root and set
-> `#SBATCH --account=...` to your allocation.
+All commands are run from `universal-image-restoration/config/daclip-sde`, and
+paths in `options/*.yml` are relative to that directory. Place (or symlink) your
+data there as `datasets/`:
+
+```bash
+cd universal-image-restoration/config/daclip-sde
+ln -s /path/to/your/datasets datasets
+```
 
 Expected folder structure:
 
@@ -115,32 +117,72 @@ cd universal-image-restoration/config/daclip-sde
 torchrun --nproc_per_node=2 --master_port=4444 train_ff.py --opt=options/train_ff.yml --launcher pytorch
 ```
 
-**Stage 2 — fidelity-aware diffusion.** Freeze the Stage-1 restorer and point
-`options/train_fs.yml` at it (`reg_restorer_opt` for the restorer config and the
-trained restorer checkpoint), then:
+**Stage 2 — fidelity-aware diffusion.** The Stage-1 restorer is frozen and loaded
+through `reg_restorer_opt` in `options/train_fs.yml`, which points to
+`options/test_ff.yml`; set `path.pretrain_model_G` there to your trained
+restorer checkpoint (default: the released `pretrained/fadir_restorer.pth`), then:
 
 ```bash
 torchrun --nproc_per_node=2 --master_port=4444 train_fs.py --opt=options/train_fs.yml --launcher pytorch
 ```
 
-## Evaluation
+## Pretrained models
+
+| Model | File | Size |
+|---|---|---|
+| Stage 1 — regression restorer | `fadir_restorer.pth` | 84 MB |
+| Stage 2 — fidelity-aware diffusion | `fadir_diffusion.pth` | 226 MB |
+
+Download both into `universal-image-restoration/config/daclip-sde/pretrained/`:
 
 ```bash
 cd universal-image-restoration/config/daclip-sde
-python test_fs.py --opt=options/test_fs.yml
+hf download HF_REPO_ID --local-dir pretrained
 ```
 
-The `sde:` block in the config selects the inference mode via the sampling noise
-scale (`eta_constant`, the noise scale γ) and the trajectory-anchoring strength
-(`dc_weight`, ρ) — both inference-time only, requiring no retraining:
+## Evaluation
+
+Five-task benchmark (Table 1 of the paper):
+
+```bash
+cd universal-image-restoration/config/daclip-sde
+python test_fs.py --opt=options/test_fs.yml      # deterministic sampling (D.S.)
+python test_fs.py --opt=options/test_fs_ss.yml   # stochastic sampling (S.S.)
+```
+
+Metrics are written to the log under `results/<name>/`. The two configs differ
+only in the inference-time settings of the `sde:` block, the sampling noise
+scale γ (`eta_constant`) and the trajectory-anchoring strength ρ (`dc_weight`):
 
 | Mode                          | `eta_constant` | `dc_weight` | Optimizes            |
 |-------------------------------|:--------------:|:-----------:|----------------------|
 | Deterministic sampling (D.S.) | `0.0`          | `0.2`       | fidelity (PSNR/SSIM) |
 | Stochastic sampling (S.S.)    | `1.0`          | `0.05`      | perception (LPIPS)   |
 
-## Notes for anonymous submission
+Expected results (PSNR / SSIM / LPIPS):
 
-- No private or identifying information is included in this repository.
-- Datasets, checkpoints, logs, and experiment outputs are not committed;
-  configure their paths through the YAML files.
+| Mode | SOTS | Rain100L | CBSD68 (σ=25) | GoPro | LOL-v1 | Average |
+|---|---|---|---|---|---|---|
+| D.S. | 32.35 / 0.981 / 0.011 | 37.44 / 0.980 / 0.014 | 31.44 / 0.884 / 0.133 | 30.82 / 0.911 / 0.131 | 23.54 / 0.866 / 0.113 | 31.12 / 0.924 / 0.080 |
+| S.S. | 32.09 / 0.978 / 0.011 | 36.74 / 0.976 / 0.015 | 29.85 / 0.852 / 0.084 | 29.85 / 0.891 / 0.095 | 23.59 / 0.855 / 0.091 | 30.42 / 0.910 / 0.059 |
+
+S.S. draws fresh noise at every step, so its numbers can vary slightly between runs.
+
+## Citation
+
+If you find this work useful, please cite:
+
+```bibtex
+@inproceedings{fadir,
+  title     = {Fidelity-Aware Diffusion for All-in-One Image Restoration},
+  author    = {TODO},
+  booktitle = {TODO},
+  year      = {TODO}
+}
+```
+
+## Acknowledgements
+
+This implementation builds on [IR-SDE](https://github.com/Algolzw/image-restoration-sde)
+and [DA-CLIP](https://github.com/Algolzw/daclip-uir). We thank the authors for
+releasing their code.

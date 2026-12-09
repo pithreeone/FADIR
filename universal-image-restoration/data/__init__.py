@@ -47,15 +47,6 @@ def create_dataset(dataset_opt, split='train'):
     elif mode == "LQGT":  # SFTMD
         from data.LQGT_dataset import LQGTDataset as D
         dataset = D(dataset_opt, split=split)
-    elif mode == "LQGTFS":  # SFTMD
-        from data.LQGTFS_dataset import LQGTFSDataset as D
-        dataset = D(dataset_opt, split=split)
-    elif mode == "GT":  # Corrector
-        from data.GT_dataset import GTDataset as D
-        dataset = D(dataset_opt, split=split)
-    elif mode == "MDGT":  # Corrector
-        from data.MDGT_dataset import MDGTDataset as D
-        dataset = D(dataset_opt, split=split)
     elif mode == "MD":  # Corrector
         from data.MD_dataset import MDDataset as D
         dataset = D(dataset_opt, split=split)
