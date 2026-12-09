@@ -14,15 +14,11 @@ import torch.nn.functional as F
 
 import options as option
 from models import create_model
-from models.classifier_model import DegradationClassifierResnet, DegradationClassifier
-
-sys.path.insert(0, "../../")
 import utils as util
 from data import create_dataloader, create_dataset
 from data.util import bgr2ycbcr
 
 from collections import defaultdict
-from visualization.plot_feat import plot_features
 
 def run_val_inference_dynamic_tiles(
     model,
@@ -179,16 +175,6 @@ model = create_model(opt)
 # print("debug")
 device = model.device
 deg_list = opt['distortion']
-if opt['dc_model'] == 'DegradationClassifierResnet':
-    dc_model = DegradationClassifierResnet(len(deg_list))
-elif opt['dc_model'] == 'DegradationClassifier':
-    dc_model = DegradationClassifier(len(deg_list))
-else:
-    dc_model = None
-if dc_model is not None:
-    dc_model = dc_model.to(device)
-    dc_model.load_state_dict(torch.load(opt['path']['pretrain_model_DC']))
-    dc_model = dc_model.eval()
 
 lpips_fn = lpips.LPIPS(net='alex').to(device)
 
@@ -238,14 +224,7 @@ for test_loader in test_loaders:
         # LQ = LQ[:, :, :new_h, :new_w]
         # GT = GT[:, :, :new_h, :new_w]
 
-        if dc_model is not None:
-            with torch.no_grad():
-                logits = dc_model(LQ.to(device))
-            pred_deg = torch.argmax(logits, dim=1).cpu().item()
-            deg_type = [deg_list[pred_deg]]
-        else:
-            deg_type = [test_set_name]
-            # deg_type = ['low']
+        deg_type = [test_set_name]
 
         if opt["use_tiling"]:
             max_num_of_pixels = opt["tiling"]["max_num_of_pixels"]
@@ -331,7 +310,3 @@ for test_loader in test_loaders:
 
     print(f"average test time: {np.mean(test_times):.4f}")
 
-# stage_name_list = ['enc_0', 'enc_1', 'enc_2', 'enc_3', 'mid', 'dec_0', 'dec_1', 'dec_2', 'dec_3']
-# for stage_name in stage_name_list:
-#     save_path = os.path.join("visualization/each_stage_feat", f"img_{stage_name}.png")
-#     plot_features(all_deg_feats, target_stage=stage_name, save_path=save_path)

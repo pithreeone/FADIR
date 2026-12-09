@@ -3,10 +3,8 @@ import cv2
 import os
 import sys
 
-# sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-uir_path = os.path.join(root, "universal-image-restoration")
-sys.path.append(uir_path)
+# import data/ from the repository root
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data.deg_util import degrade
 
 

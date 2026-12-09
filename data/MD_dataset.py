@@ -12,7 +12,6 @@ from torchvision.transforms import Compose, Resize, CenterCrop, ToTensor, Normal
 from data.deg_util import add_gaussian_noise
 
 try:
-    sys.path.append("..")
     import data.util as util
 except ImportError:
     pass

@@ -1,7 +1,6 @@
 name: fadir-restorer
 suffix: ~  # add suffix to saved images
 model: feedforward
-dc_model: ~
 
 distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
 

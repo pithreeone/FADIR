@@ -23,17 +23,13 @@ tasks (dehazing, deraining, denoising, deblurring, low-light), FADIR reaches an
 average **PSNR 31.12 dB / SSIM 0.924** under deterministic sampling and **LPIPS
 0.059** under stochastic sampling.
 
-> This implementation builds on the publicly available IR-SDE / DA-CLIP
-> image-restoration codebase.
-
 ## Repository structure
 
-- [universal-image-restoration/config/daclip-sde](universal-image-restoration/config/daclip-sde/) — main code
-  - `train_ff.py` / `test_ff.py` — **Stage 1**: regression restorer (DA-FiLM)
-  - `train_fs.py` / `test_fs.py` — **Stage 2**: fidelity-aware diffusion (CA-TB context, trajectory anchoring, controllable sampling)
-  - [options](universal-image-restoration/config/daclip-sde/options/) — YAML configuration files
-  - `models/`, `data/`, `utils/` — network architectures, data loading, and helpers
-- [scripts](scripts/) — data-preparation and preprocessing helpers
+- `train_ff.py` / `test_ff.py` — **Stage 1**: regression restorer (DA-FiLM)
+- `train_fs.py` / `test_fs.py` — **Stage 2**: fidelity-aware diffusion (CA-TB context, trajectory anchoring, controllable sampling)
+- [options](options/) — YAML configuration files
+- `models/`, `data/`, `utils/` — network architectures, data loading, and helpers
+- [scripts](scripts/) — data-preparation helpers
 
 ## Installation
 
@@ -60,12 +56,10 @@ Multi-GPU training uses `torchrun` (PyTorch distributed).
 
 ## Dataset preparation
 
-All commands are run from `universal-image-restoration/config/daclip-sde`, and
-paths in `options/*.yml` are relative to that directory. Place (or symlink) your
-data there as `datasets/`:
+All commands are run from the repository root, and paths in `options/*.yml` are
+relative to it. Place (or symlink) your data there as `datasets/`:
 
 ```bash
-cd universal-image-restoration/config/daclip-sde
 ln -s /path/to/your/datasets datasets
 ```
 
@@ -103,8 +97,7 @@ Datasets used for each task (see the paper for citations):
 
 ## Training
 
-FADIR is trained in two sequential stages from the
-`universal-image-restoration/config/daclip-sde` directory.
+FADIR is trained in two sequential stages.
 
 **Stage 1 — regression restorer.** Configure `options/train_ff.yml`, in particular:
 - `gpu_ids` — GPUs to use.
@@ -113,7 +106,6 @@ FADIR is trained in two sequential stages from the
 - `network_G.setting.spatial_transformer_layer` — U-Net stages with transformer layers.
 
 ```bash
-cd universal-image-restoration/config/daclip-sde
 torchrun --nproc_per_node=2 --master_port=4444 train_ff.py --opt=options/train_ff.yml --launcher pytorch
 ```
 
@@ -133,10 +125,9 @@ torchrun --nproc_per_node=2 --master_port=4444 train_fs.py --opt=options/train_f
 | Stage 1 — regression restorer | `fadir_restorer.pth` | 84 MB |
 | Stage 2 — fidelity-aware diffusion | `fadir_diffusion.pth` | 226 MB |
 
-Download both into `universal-image-restoration/config/daclip-sde/pretrained/`:
+Download both into `pretrained/`:
 
 ```bash
-cd universal-image-restoration/config/daclip-sde
 hf download pithreeone/FADIR --local-dir pretrained
 ```
 
@@ -145,7 +136,6 @@ hf download pithreeone/FADIR --local-dir pretrained
 Five-task benchmark (Table 1 of the paper):
 
 ```bash
-cd universal-image-restoration/config/daclip-sde
 python test_fs.py --opt=options/test_fs.yml      # deterministic sampling (D.S.)
 python test_fs.py --opt=options/test_fs_ss.yml   # stochastic sampling (S.S.)
 ```

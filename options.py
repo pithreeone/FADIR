@@ -6,11 +6,7 @@ import math
 
 import yaml
 
-try:
-    sys.path.append("../../")
-    from utils import OrderedYaml, get_timestamp
-except ImportError:
-    pass
+from utils import OrderedYaml, get_timestamp
 
 Loader, Dumper = OrderedYaml()
 
@@ -69,15 +65,10 @@ def parse(opt_path, is_train=True):
     for key, path in opt["path"].items():
         if path and key in opt["path"] and key != "strict_load":
             opt["path"][key] = osp.expanduser(path)
-    # opt["path"]["root"] = osp.abspath(                                       # /daclip-uir
-    #     osp.join(__file__, osp.pardir, osp.pardir, osp.pardir, osp.pardir)
-    # )
-    path = osp.abspath(__file__)
-    config_dir = path.split("/")[-2]
     if is_train:
         opt["path"]["timestamp"] = get_timestamp()
         experiments_root = osp.join(
-            opt["path"]["root"], "experiments", config_dir, f"{opt['name']}_{opt['path']['timestamp']}"      # /daclip-uir/experiments/daclip-sde/universal-ir_xxxx
+            opt["path"]["root"], "experiments", f"{opt['name']}_{opt['path']['timestamp']}"
         )
         opt["path"]["experiments_root"] = experiments_root
         print(experiments_root)

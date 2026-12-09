@@ -1,7 +1,6 @@
-name: fadir-ss
+name: fadir-ds
 suffix: ~  # add suffix to saved images
 model: denoising_fs
-dc_model: ~
 reg_restorer_opt: options/test_ff.yml  # Stage-1 regression restorer (config + weights)
 distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
 gpu_ids: [0]
@@ -18,10 +17,10 @@ sde:
   gamma: 0.5
   sigmoid_steepness: 10
   # Inference mode (no retraining needed):
-  #   Deterministic sampling (D.S.): eta_constant 0.0, dc_weight 0.2   -> test_fs.yml
-  #   Stochastic sampling   (S.S.): eta_constant 1.0, dc_weight 0.05  <- this file
-  eta_constant: 1.0      # noise scale gamma
-  dc_weight: 0.05        # trajectory-anchoring strength rho
+  #   Deterministic sampling (D.S.): eta_constant 0.0, dc_weight 0.2   <- this file
+  #   Stochastic sampling   (S.S.): eta_constant 1.0, dc_weight 0.05  -> test_fs_ss.yml
+  eta_constant: 0.0      # noise scale gamma
+  dc_weight: 0.2         # trajectory-anchoring strength rho
 
 degradation:
   # for denoising

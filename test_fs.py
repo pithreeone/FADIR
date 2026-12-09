@@ -14,14 +14,9 @@ import matplotlib.pyplot as plt
 
 import options as option
 from models import create_model
-from models.classifier_model import DegradationClassifierResnet, DegradationClassifier
-
-sys.path.insert(0, "../../")
 import utils as util
 from data import create_dataloader, create_dataset
 from data.util import bgr2ycbcr
-
-from visualization.plot_feat import plot_features
 
 #### options
 parser = argparse.ArgumentParser()
@@ -92,16 +87,6 @@ for dataset_name in opt["datasets"]:
 model = create_model(opt, opt_ff=opt_ff)
 device = model.device
 deg_list = opt['distortion']
-if opt['dc_model'] == 'DegradationClassifierResnet':
-    dc_model = DegradationClassifierResnet(len(deg_list))
-elif opt['dc_model'] == 'DegradationClassifier':
-    dc_model = DegradationClassifier(len(deg_list))
-else:
-    dc_model = None
-if dc_model is not None:
-    dc_model = dc_model.to(device)
-    dc_model.load_state_dict(torch.load(opt['path']['pretrain_model_DC']))
-    dc_model = dc_model.eval()
 
 # sde = util.IRSDE(max_sigma=opt["sde"]["max_sigma"], T=opt["sde"]["T"], schedule=opt["sde"]["schedule"], eps=opt["sde"]["eps"], k=opt["sde"]["k"], device=device)
 sde = util.IRSDE(**opt["sde"], device=device)
@@ -147,15 +132,7 @@ for test_loader in test_loaders:
         new_h = h - (h % 16)
         new_w = w - (w % 16)
 
-        if dc_model is not None:
-            with torch.no_grad():
-                logits = dc_model(LQ.to(device))
-            pred_deg = torch.argmax(logits, dim=1).cpu().item()
-            deg_type = [deg_list[pred_deg]]
-            if deg_list[pred_deg] != test_set_name:
-                print(f"Image {img_name} is misclassified as {deg_list[pred_deg]}, but it is actually {test_set_name}")
-        else:
-            deg_type = [test_set_name] if args.remove_deg is None else [args.remove_deg]
+        deg_type = [test_set_name] if args.remove_deg is None else [args.remove_deg]
         
         use_tiling = opt['use_tiling']
         max_num_of_pixels = 300000
@@ -346,4 +323,3 @@ for test_loader in test_loaders:
                 "----average LPIPS\t: {:.6f}\n".format(ave_lpips)
             )
 
-# plot_features(all_deg_feats)

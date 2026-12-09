@@ -1,4 +1,4 @@
-##### Five-task benchmark (paths relative to universal-image-restoration/config/daclip-sde)
+##### Five-task benchmark (paths relative to the repository root)
 noisy_15:
   mode: LQGT
   dataroot_GT: ./datasets/test/denoising_testsets/CBSD68

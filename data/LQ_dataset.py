@@ -9,7 +9,6 @@ import torch
 import torch.utils.data as data
 
 try:
-    sys.path.append("..")
     import data.util as util
 except ImportError:
     pass

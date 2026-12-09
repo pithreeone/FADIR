@@ -20,7 +20,6 @@ from tqdm import tqdm
 import options as option
 from models import create_model
 
-sys.path.insert(0, "../../")
 # import open_clip
 import utils as util
 from data import create_dataloader, create_dataset
