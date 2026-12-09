@@ -1,6 +1,6 @@
 # FADIR: Fidelity-Aware Diffusion for All-in-One Image Restoration
 
-Official code for the paper **"Fidelity-Aware Diffusion for All-in-One Image
+Official code for the AAAI 2027 paper **"Fidelity-Aware Diffusion for All-in-One Image
 Restoration"**.
 
 FADIR is a two-stage all-in-one image restoration framework that unifies
@@ -175,9 +175,8 @@ If you find this work useful, please cite:
 ```bibtex
 @inproceedings{fadir,
   title     = {Fidelity-Aware Diffusion for All-in-One Image Restoration},
-  author    = {TODO},
-  booktitle = {TODO},
-  year      = {TODO}
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  year      = {2027}
 }
 ```
 
