@@ -174,6 +174,13 @@ Expected results (PSNR / SSIM / LPIPS):
 
 S.S. draws fresh noise at every step, so its numbers can vary slightly between runs.
 
+### Scope
+
+The released models handle the five training degradations (haze, rain, Gaussian
+noise σ = 25, motion blur, low light), and the degradation type of each input is
+given at inference (the dataset name in `options/test_dataset.yml`). They are not
+intended for unseen degradation types or real-world mixed degradations.
+
 ## Citation
 
 If you find this work useful, please cite:
