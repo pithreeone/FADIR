@@ -182,6 +182,9 @@ If you find this work useful, please cite:
 
 ## Acknowledgements
 
+This work was conducted as part of a research collaboration project with
+MediaTek Inc. We thank MediaTek for their support.
+
 This implementation builds on [IR-SDE](https://github.com/Algolzw/image-restoration-sde)
 and [DA-CLIP](https://github.com/Algolzw/daclip-uir). We thank the authors for
 releasing their code.
