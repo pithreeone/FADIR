@@ -128,7 +128,7 @@ torchrun --nproc_per_node=2 --master_port=4444 train_fs.py --opt=options/train_f
 
 ## Pretrained models
 
-| Model | File | Size |
+| Model ([Hugging Face](https://huggingface.co/pithreeone/FADIR)) | File | Size |
 |---|---|---|
 | Stage 1 — regression restorer | `fadir_restorer.pth` | 84 MB |
 | Stage 2 — fidelity-aware diffusion | `fadir_diffusion.pth` | 226 MB |
@@ -137,7 +137,7 @@ Download both into `universal-image-restoration/config/daclip-sde/pretrained/`:
 
 ```bash
 cd universal-image-restoration/config/daclip-sde
-hf download HF_REPO_ID --local-dir pretrained
+hf download pithreeone/FADIR --local-dir pretrained
 ```
 
 ## Evaluation
