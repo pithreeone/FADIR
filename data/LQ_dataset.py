@@ -8,10 +8,7 @@ import numpy as np
 import torch
 import torch.utils.data as data
 
-try:
-    import data.util as util
-except ImportError:
-    pass
+import data.util as util
 
 
 class LQDataset(data.Dataset):

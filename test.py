@@ -242,42 +242,6 @@ for test_loader in test_loaders:
                     i, img_name, psnr, ssim, lp_score, restorer_psnr
                 )
             )
-
-            if opt.get("diag_gap"):
-                # Characterize the diffusion-vs-GT PSNR deficit: is it a removable
-                # global bias/gain (brightness/contrast/color), or genuine trajectory error?
-                out_f = output_img.astype(np.float64)   # 0-255
-                gt_f  = GT_.astype(np.float64)
-
-                def affine_fit(x, y):
-                    xm, ym = x.mean(), y.mean()
-                    denom = ((x - xm) ** 2).sum()
-                    a = ((x - xm) * (y - ym)).sum() / denom if denom > 0 else 1.0
-                    return a, ym - a * xm
-
-                # global scalar affine (brightness + contrast only)
-                a_g, b_g = affine_fit(out_f.reshape(-1), gt_f.reshape(-1))
-                corr_g = np.clip(a_g * out_f + b_g, 0, 255)
-                psnr_ag = util.calculate_psnr(corr_g, gt_f)
-
-                # per-channel affine (adds color/gain-per-channel)
-                corr_c = np.empty_like(out_f)
-                for c in range(out_f.shape[2]):
-                    a_c, b_c = affine_fit(out_f[..., c].reshape(-1), gt_f[..., c].reshape(-1))
-                    corr_c[..., c] = a_c * out_f[..., c] + b_c
-                psnr_ac = util.calculate_psnr(np.clip(corr_c, 0, 255), gt_f)
-
-                mean_bias = out_f.mean() - gt_f.mean()
-                ch_bias = [out_f[..., c].mean() - gt_f[..., c].mean() for c in range(out_f.shape[2])]
-                logger.info(
-                    "   [diag] mean_bias={:+.3f} ch_bias=[{:+.2f},{:+.2f},{:+.2f}] gain_g={:.4f} | "
-                    "PSNR raw={:.4f} affine_global={:.4f} affine_perch={:.4f} restorer={:.4f} | "
-                    "recovered_global={:+.4f}dB recovered_perch={:+.4f}dB (gap_to_restorer={:+.4f}dB)".format(
-                        mean_bias, ch_bias[0], ch_bias[1], ch_bias[2], a_g,
-                        psnr, psnr_ag, psnr_ac, restorer_psnr,
-                        psnr_ag - psnr, psnr_ac - psnr, restorer_psnr - psnr
-                    )
-                )
         else:
             logger.info(img_name)
 

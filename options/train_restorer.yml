@@ -44,7 +44,7 @@ datasets:
     name: Val_Dataset
     mode: MD
     n_sample: 100
-    dataroot: ./datasets/daclip-val
+    dataroot: ./datasets/val
     normalize_01: false
 
 #### network structures

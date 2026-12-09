@@ -5,7 +5,9 @@ import torch
 from torch.nn.parallel import DataParallel, DistributedDataParallel
 from ema_pytorch import EMA
 
+import models.lr_scheduler as lr_scheduler
 import models.networks as networks
+from models.optimizer import Lion
 from models.modules.loss import MatchingLoss
 
 from .base_model import BaseModel

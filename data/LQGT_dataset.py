@@ -8,11 +8,7 @@ import numpy as np
 import torch
 import torch.utils.data as data
 
-try:
-    import data.util as util
-    import data.deg_util as deg_util
-except ImportError:
-    pass
+import data.util as util
 
 
 class LQGTDataset(data.Dataset):
@@ -135,7 +131,6 @@ class LQGTDataset(data.Dataset):
                 mode=self.opt["mode"],
             )
 
-            # img_GT = deg_util.usm_sharp(img_GT)
 
             if random.random() < 0.2:
                 img_GT = util.channel_convert(img_GT.shape[2], 'gray', [img_GT])[0]

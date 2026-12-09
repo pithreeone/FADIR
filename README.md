@@ -64,37 +64,47 @@ relative to it. Place (or symlink) your data there as `datasets/`:
 ln -s /path/to/your/datasets datasets
 ```
 
+| Task | Training | Testing | Source |
+|---|---|---|---|
+| Dehazing | RESIDE OTS (72,135) | SOTS-Outdoor (500) | [RESIDE](https://sites.google.com/view/reside-dehaze-datasets) |
+| Deraining | RainTrainL (200) | Rain100L (100) | [JORDER](https://www.icst.pku.edu.cn/struct/Projects/joint_rain_removal.html) |
+| Denoising | BSD400 + WED (5,144) | CBSD68, σ = 25 (68) | [BSDS](https://www2.eecs.berkeley.edu/Research/Projects/CS/vision/bsds/), [WED](https://ece.uwaterloo.ca/~k29ma/exploration/) |
+| Deblurring | GoPro (2,103) | GoPro (1,111) | [GoPro](https://seungjunnah.github.io/Datasets/gopro) |
+| Low-light | LOL (485) | LOL (15) | [LOL](https://daooshee.github.io/BMVC2018website/) |
+
 Expected folder structure:
 
 ```
-# training
-datasets/train
-|--hazy         |--LQ/*.png  |--GT/*.png
-|--low-light    |--LQ/*.png  |--GT/*.png
-|--motion-blurry|--LQ/*.png  |--GT/*.png
-|--noisy        |--noisy_25/ |--GT/*.png        # Gaussian noise added on the fly
-|--rainy        |--RainTrainH/{LQ,GT}/*.png  |--RainTrainL/{LQ,GT}/*.png
-
-# testing
-datasets/test
-|--denoising_testsets |--CBSD68  |--CBSD68_15  |--CBSD68_25  |--CBSD68_50
-|--Rain100L           |--input   |--target
-|--SOTS_outdoor       |--IN      |--GT
-|--GoPro              |--input   |--target
-|--LOL                |--low     |--high
+datasets
+|--train
+|  |--hazy           |--LQ  |--GT
+|  |--rainy          |--RainTrainL  |--LQ  |--GT
+|  |--noisy_25       |--GT                    # noise is added on the fly
+|  |--motion-blurry  |--LQ  |--GT
+|  |--low-light      |--LQ  |--GT
+|--val               # <task>/{LQ,GT}, e.g. a held-out split; only used to monitor training
+|  |--hazy  |--rainy_L  |--noisy_25  |--motion-blurry  |--low-light
+|--test
+   |--SOTS_outdoor        |--IN     |--GT
+   |--Rain100L            |--input  |--target
+   |--denoising_testsets  |--CBSD68  |--CBSD68_25
+   |--GoPro               |--input  |--target
+   |--LOL                 |--low    |--high
 ```
 
-For denoising, Gaussian noise is added on the fly during training, so no
-pre-generated low-quality images are required.
+Training and validation pairs are matched by file name (`LQ` ↔ `GT`); for
+SOTS, several hazy images share one clear image and are matched by the name
+prefix. Use the SOTS **outdoor** split with the PNG ground truth.
 
-Datasets used for each task (see the paper for citations):
+The noisy test images are synthesized from the clean CBSD68 images:
 
-| Category          | Dehazing   | Deraining   | Denoising         | Deblurring  | Low-light | Total |
-|-------------------|------------|-------------|-------------------|-------------|-----------|-------|
-| Training Dataset  | RESIDE-β   | RainTrainL  | BSD400 + WED      | GoPro       | LOL       | —     |
-| # Training Images | 72135      | 200         | 4744 + 400        | 2103        | 485       | 80067 |
-| Testing Dataset   | SOTS       | Rain100L    | CBSD68 (15,25,50) | GoPro       | LOL       | —     |
-| # Testing Images  | 500        | 100         | 68                | 1111        | 15        | 1930  |
+```bash
+python scripts/generate_LQ.py --input datasets/test/denoising_testsets/CBSD68 \
+    --output datasets/test/denoising_testsets/CBSD68_25 --sigma 25
+```
+
+Because the noise is random, denoising scores can differ slightly from the
+paper.
 
 ## Training
 

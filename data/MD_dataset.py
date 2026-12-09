@@ -9,12 +9,9 @@ import numpy as np
 import torch
 import torch.utils.data as data
 from torchvision.transforms import Compose, Resize, CenterCrop, ToTensor, Normalize, InterpolationMode
-from data.deg_util import add_gaussian_noise
+from data.noise import add_gaussian_noise
 
-try:
-    import data.util as util
-except ImportError:
-    pass
+import data.util as util
 
 def clip_transform(np_image, resolution=224):
     pil_image = Image.fromarray((np_image * 255).astype(np.uint8))

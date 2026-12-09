@@ -102,9 +102,6 @@ class DiffusionUNet(nn.Module):
                 elif self.context_emb_shape == '2d':
                     att_down = LinearAttention(dim_in) if i not in spatial_transformer_layer else SpatialTransformerCond(dim_in, num_heads_in, dim_head, depth=transformer_depth, context_dim=dim_in)
                     att_up = LinearAttention(dim_out) if i not in spatial_transformer_layer else SpatialTransformerCond(dim_out, num_heads_out, dim_head, depth=transformer_depth, context_dim=dim_out)
-                elif self.context_emb_shape == '1d2d':
-                    att_down = LinearAttention(dim_in) if i not in spatial_transformer_layer else SpatialTransformerCond1D2D(dim_in, num_heads_in, dim_head, depth=transformer_depth, context_dim=dim_in)
-                    att_up = LinearAttention(dim_out) if i not in spatial_transformer_layer else SpatialTransformerCond1D2D(dim_out, num_heads_out, dim_head, depth=transformer_depth, context_dim=dim_out)
                 elif self.context_emb_shape == '1d2d_parallel':
                     att_down = LinearAttention(dim_in) if i not in spatial_transformer_layer else SpatialTransformerCond1D2DParallel(dim_in, num_heads_in, dim_head, depth=transformer_depth, context_dim=context_dim)
                     att_up = LinearAttention(dim_out) if i not in spatial_transformer_layer else SpatialTransformerCond1D2DParallel(dim_out, num_heads_out, dim_head, depth=transformer_depth, context_dim=context_dim)
@@ -133,14 +130,14 @@ class DiffusionUNet(nn.Module):
                         block_class(dim_in=dim_in, dim_out=dim_in, time_emb_dim=time_dim),
                         Downsample(dim_in, dim_out) if i != (self.depth-1) else default_conv(dim_in, dim_out)
                     ]))
-                elif context_emb_shape == '2d' or context_emb_shape == '1d2d':
+                elif context_emb_shape == '2d':
                     self.cond_downs.append(nn.ModuleList([
                         block_class(dim_in=dim_in, dim_out=dim_in, time_emb_dim=time_dim, use_dropout=False),
                         Downsample(dim_in, dim_out) if i != (self.depth-1) else Identity()
                     ]))
         if self.use_restorer:
             self.init_conv_cond = default_conv(in_nc, nf, 7)
-            if context_emb_shape == '1d' or context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel':
+            if context_emb_shape == '1d' or self.context_emb_shape == '1d2d_parallel':
                 self.pooling = nn.AdaptiveAvgPool2d(1)
                 # self.pooling = nn.AdaptiveMaxPool2d(1)
                 # self.linear_deg_embedding = nn.Linear(dim_out, context_dim)
@@ -158,8 +155,6 @@ class DiffusionUNet(nn.Module):
                 self.mid_attn = Residual(PreNorm(mid_dim, SpatialTransformer(mid_dim, num_heads_mid, dim_head, depth=transformer_depth, context_dim=context_dim)))   # 1d
             elif self.context_emb_shape == '2d':
                 self.mid_attn = Residual(PreNorm(mid_dim, SpatialTransformerCond(mid_dim, num_heads_mid, dim_head, depth=transformer_depth, context_dim=mid_dim))) # 2d cross-attn
-            elif self.context_emb_shape == '1d2d':
-                self.mid_attn = Residual(PreNorm(mid_dim, SpatialTransformerCond1D2D(mid_dim, num_heads_mid, dim_head, depth=transformer_depth, context_dim=mid_dim))) # 1d2d cross-attn
             elif self.context_emb_shape == '1d2d_parallel':
                 self.mid_attn = Residual(PreNorm(mid_dim, SpatialTransformerCond1D2DParallel(mid_dim, num_heads_mid, dim_head, depth=transformer_depth, context_dim=context_dim))) # 1d2d parallel cross-attn
         else:
@@ -222,7 +217,7 @@ class DiffusionUNet(nn.Module):
                 # if layer >= 3:
                 #     residual_context.append(residual_emb_2d)
                 residual_emb_2d = downsample(residual_emb_2d)
-            if self.context_emb_shape == '1d' or self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel':
+            if self.context_emb_shape == '1d' or self.context_emb_shape == '1d2d_parallel':
                 residual_emb_1d = self.pooling(residual_emb_2d).view(residual_emb_2d.size(0), -1)
                 residual_emb_1d = self.linear_deg_embedding(residual_emb_1d)
 
@@ -238,10 +233,10 @@ class DiffusionUNet(nn.Module):
 
             # if self.use_image_context and image_context is not None:
             emb_1d, emb_2d = None, None
-            if self.use_restorer and (self.context_emb_shape == '1d' or self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel'):
+            if self.use_restorer and (self.context_emb_shape == '1d' or self.context_emb_shape == '1d2d_parallel'):
                 emb_1d = residual_emb_1d.unsqueeze(1)
                 self.emb_1d = emb_1d
-            if self.use_restorer and (self.context_emb_shape == '2d' or self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel'):
+            if self.use_restorer and (self.context_emb_shape == '2d' or self.context_emb_shape == '1d2d_parallel'):
                 emb_2d = residual_emb_2d
                 self.emb_2d = emb_2d
             # else:
@@ -258,7 +253,7 @@ class DiffusionUNet(nn.Module):
                     x = attn(x, context=emb_1d)
                 elif self.context_emb_shape == '2d':
                     x = attn(x, context=emb_2d)
-                elif self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel':
+                elif self.context_emb_shape == '1d2d_parallel':
                     x = attn(x, emb_1d=emb_1d, emb_2d=emb_2d, deg_emb=deg_emb, time_emb=t)
             else:
                 x = attn(x)
@@ -274,7 +269,7 @@ class DiffusionUNet(nn.Module):
                 x = self.mid_attn(x, context=emb_1d)
             elif self.context_emb_shape == '2d':
                 x = self.mid_attn(x, context=emb_2d)
-            elif self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel':
+            elif self.context_emb_shape == '1d2d_parallel':
                 x = self.mid_attn(x, emb_1d=emb_1d, emb_2d=emb_2d, deg_emb=deg_emb, time_emb=t)
         else:
             x = self.mid_attn(x)
@@ -293,7 +288,7 @@ class DiffusionUNet(nn.Module):
                     x = attn(x, context=emb_1d)
                 elif self.context_emb_shape == '2d':
                     x = attn(x, context=emb_2d)
-                elif self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel':
+                elif self.context_emb_shape == '1d2d_parallel':
                     x = attn(x, emb_1d=emb_1d, emb_2d=emb_2d, deg_emb=deg_emb, time_emb=t)
             else:
                 x = attn(x)
