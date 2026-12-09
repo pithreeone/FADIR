@@ -19,7 +19,7 @@ from .module_util import (
 from .attention import SpatialTransformer
 from utils.deg_utils import ood_mapping
 
-class UNetDeg(nn.Module):
+class RestorerUNet(nn.Module):
     def __init__(self, in_nc, out_nc, nf, ch_mult=[1, 2, 4, 4], use_film_block=None, use_moe=None, spatial_transformer_layer=None,
                     transformer_depth=1, in_ch_scale=2, attn=True, deg_types=None):
         super().__init__()

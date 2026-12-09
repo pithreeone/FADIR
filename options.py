@@ -11,12 +11,12 @@ from utils import OrderedYaml, get_timestamp
 Loader, Dumper = OrderedYaml()
 
 def simple_parse(opt_path):
-    with open(opt_path, mode="r") as f:
+    with open(opt_path, mode="r", encoding="utf-8") as f:
         opt = yaml.load(f, Loader=Loader)
     return opt
 
 def parse(opt_path, is_train=True):
-    with open(opt_path, mode="r") as f:
+    with open(opt_path, mode="r", encoding="utf-8") as f:
         opt = yaml.load(f, Loader=Loader)
     # export CUDA_VISIBLE_DEVICES
     if "RANK" not in os.environ and "WORLD_SIZE" not in os.environ:

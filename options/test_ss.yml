@@ -1,7 +1,7 @@
 name: fadir-ss
 suffix: ~  # add suffix to saved images
-model: denoising_fs
-reg_restorer_opt: options/test_ff.yml  # Stage-1 regression restorer (config + weights)
+model: fadir
+restorer_opt: options/test_restorer.yml  # Stage-1 regression restorer (config + weights)
 distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
 gpu_ids: [0]
 use_tiling: false
@@ -12,15 +12,11 @@ sde:
   schedule: cosine # linear, cosine
   eps: 0.005
   sampling_mode: posterior # ode, sde or posterior
-  sampling_noise_scheduler: constant
-  k: 0.8
-  gamma: 0.5
-  sigmoid_steepness: 10
   # Inference mode (no retraining needed):
-  #   Deterministic sampling (D.S.): eta_constant 0.0, dc_weight 0.2   -> test_fs.yml
-  #   Stochastic sampling   (S.S.): eta_constant 1.0, dc_weight 0.05  <- this file
-  eta_constant: 1.0      # noise scale gamma
-  dc_weight: 0.05        # trajectory-anchoring strength rho
+  #   Deterministic sampling (D.S.): gamma 0.0, rho 0.2   -> test_ds.yml
+  #   Stochastic sampling   (S.S.): gamma 1.0, rho 0.05  <- this file
+  gamma: 1.0  # sampling noise scale γ (0 = deterministic D.S., 1 = stochastic S.S.)
+  rho: 0.05  # trajectory-anchoring strength ρ
 
 degradation:
   # for denoising
@@ -32,7 +28,7 @@ datasets: ["noisy_25", "rainy_L", "hazy", "low-light", "motion-blurry"]
 
 #### network structures
 network_G:
-  which_model_G: ConditionalUNet2d
+  which_model_G: DiffusionUNet
   amp_dtype: bfloat16     #  [float16, bfloat16, float32]
   setting:
     in_nc: 3
@@ -46,7 +42,7 @@ network_G:
     deg_types: *deg_list
     daclip_deg_emb: false
 
-    use_first_stage: true
+    use_restorer: true
     context_emb_shape: 1d2d_parallel
 
 #### path

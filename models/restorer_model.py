@@ -7,15 +7,14 @@ from ema_pytorch import EMA
 
 import models.networks as networks
 from models.modules.loss import MatchingLoss
-# from models.util import instantiate_from_config
 
 from .base_model import BaseModel
 
 logger = logging.getLogger("base")
 
-class FeedForwardModel(BaseModel):
+class RestorerModel(BaseModel):
     def __init__(self, opt):
-        super(FeedForwardModel, self).__init__(opt)
+        super(RestorerModel, self).__init__(opt)
         dtype_map = {
             "float16": torch.float16,
             "bfloat16": torch.bfloat16,
@@ -48,8 +47,6 @@ class FeedForwardModel(BaseModel):
             self.model = DataParallel(self.model)
         
         self.load()
-
-        # self.loss: torch.nn.Module = instantiate_from_config(opt["train"]["loss_config"]).to(self.device)
 
         if self.is_train:
             self.model.train()

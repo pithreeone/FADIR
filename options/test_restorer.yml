@@ -1,6 +1,6 @@
 name: fadir-restorer
 suffix: ~  # add suffix to saved images
-model: feedforward
+model: restorer
 
 distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
 
@@ -28,7 +28,7 @@ datasets: ["noisy_25", "rainy_L", "hazy", "low-light", "motion-blurry"]
 
 #### network structures
 network_G:
-  which_model_G: UNetDeg
+  which_model_G: RestorerUNet
   amp_dtype: float32     #  [float16, bfloat16, float32]
   setting:
     in_nc: 3

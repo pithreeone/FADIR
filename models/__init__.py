@@ -6,10 +6,10 @@ logger = logging.getLogger("base")
 def create_model(opt, **kwargs):
     model = opt["model"]
 
-    if model == "denoising_fs":
-        from .denoising_model_fs import DenoisingModel as M
-    elif model == "feedforward":
-        from .ff_model import FeedForwardModel as M
+    if model == "fadir":
+        from .fadir_model import FADIRModel as M
+    elif model == "restorer":
+        from .restorer_model import RestorerModel as M
     else:
         raise NotImplementedError("Model [{:s}] not recognized.".format(model))
     m = M(opt, **kwargs)

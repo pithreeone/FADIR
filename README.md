@@ -25,8 +25,9 @@ average **PSNR 31.12 dB / SSIM 0.924** under deterministic sampling and **LPIPS
 
 ## Repository structure
 
-- `train_ff.py` / `test_ff.py` — **Stage 1**: regression restorer (DA-FiLM)
-- `train_fs.py` / `test_fs.py` — **Stage 2**: fidelity-aware diffusion (CA-TB context, trajectory anchoring, controllable sampling)
+- `test.py` — **main evaluation** of the full FADIR pipeline (regression restorer + diffusion)
+- `train_restorer.py` / `test_restorer.py` — **Stage 1**: regression restorer (DA-FiLM)
+- `train_diffusion.py` — **Stage 2**: fidelity-aware diffusion (CA-TB context, trajectory anchoring, controllable sampling)
 - [options](options/) — YAML configuration files
 - `models/`, `data/`, `utils/` — network architectures, data loading, and helpers
 - [scripts](scripts/) — data-preparation helpers
@@ -99,23 +100,26 @@ Datasets used for each task (see the paper for citations):
 
 FADIR is trained in two sequential stages.
 
-**Stage 1 — regression restorer.** Configure `options/train_ff.yml`, in particular:
-- `gpu_ids` — GPUs to use.
-- `datasets.train.dataroot` / `datasets.val.dataroot` — training / validation data.
-- `datasets.train.batch_size`, `train.n_iter` — batch size and iterations.
-- `network_G.setting.spatial_transformer_layer` — U-Net stages with transformer layers.
+`datasets.train.batch_size` is the total batch size across GPUs. The released
+models were trained with the settings in the configs: the restorer on 8 GPUs
+(batch 64, 1.4M iterations), the diffusion model on 2 GPUs (batch 16; the
+released checkpoint is iteration 360k).
+
+**Stage 1 — regression restorer.** Configure `options/train_restorer.yml`
+(`datasets.train.dataroot` / `datasets.val.dataroot` point to the training and
+validation data), then:
 
 ```bash
-torchrun --nproc_per_node=2 --master_port=4444 train_ff.py --opt=options/train_ff.yml --launcher pytorch
+torchrun --nproc_per_node=8 --master_port=4444 train_restorer.py --opt=options/train_restorer.yml --launcher pytorch
 ```
 
 **Stage 2 — fidelity-aware diffusion.** The Stage-1 restorer is frozen and loaded
-through `reg_restorer_opt` in `options/train_fs.yml`, which points to
-`options/test_ff.yml`; set `path.pretrain_model_G` there to your trained
+through `restorer_opt` in `options/train_diffusion.yml`, which points to
+`options/test_restorer.yml`; set `path.pretrain_model_G` there to your trained
 restorer checkpoint (default: the released `pretrained/fadir_restorer.pth`), then:
 
 ```bash
-torchrun --nproc_per_node=2 --master_port=4444 train_fs.py --opt=options/train_fs.yml --launcher pytorch
+torchrun --nproc_per_node=2 --master_port=4444 train_diffusion.py --opt=options/train_diffusion.yml --launcher pytorch
 ```
 
 ## Pretrained models
@@ -133,21 +137,23 @@ hf download pithreeone/FADIR --local-dir pretrained
 
 ## Evaluation
 
-Five-task benchmark (Table 1 of the paper):
+`test.py` is the main evaluation script: it runs the full FADIR pipeline
+(regression restorer + fidelity-aware diffusion) on the five-task benchmark
+(Table 1 of the paper):
 
 ```bash
-python test_fs.py --opt=options/test_fs.yml      # deterministic sampling (D.S.)
-python test_fs.py --opt=options/test_fs_ss.yml   # stochastic sampling (S.S.)
+python test.py --opt=options/test_ds.yml   # deterministic sampling (D.S.)
+python test.py --opt=options/test_ss.yml   # stochastic sampling (S.S.)
 ```
 
 Metrics are written to the log under `results/<name>/`. The two configs differ
 only in the inference-time settings of the `sde:` block, the sampling noise
-scale γ (`eta_constant`) and the trajectory-anchoring strength ρ (`dc_weight`):
+scale γ (`gamma`) and the trajectory-anchoring strength ρ (`rho`):
 
-| Mode                          | `eta_constant` | `dc_weight` | Optimizes            |
-|-------------------------------|:--------------:|:-----------:|----------------------|
-| Deterministic sampling (D.S.) | `0.0`          | `0.2`       | fidelity (PSNR/SSIM) |
-| Stochastic sampling (S.S.)    | `1.0`          | `0.05`      | perception (LPIPS)   |
+| Mode                          | `gamma` | `rho`  | Optimizes            |
+|-------------------------------|:-------:|:------:|----------------------|
+| Deterministic sampling (D.S.) | `0.0`   | `0.2`  | fidelity (PSNR/SSIM) |
+| Stochastic sampling (S.S.)    | `1.0`   | `0.05` | perception (LPIPS)   |
 
 Expected results (PSNR / SSIM / LPIPS):
 

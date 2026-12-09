@@ -18,14 +18,13 @@ from .module_util import (
     Identity)
 
 from .attention import SpatialTransformer, SpatialTransformerCond, SpatialTransformerCond1D2DParallel
-import matplotlib.pyplot as plt
 from utils.deg_utils import ood_mapping
 
 logger = logging.getLogger("base")
-class ConditionalUNet2d(nn.Module):
+class DiffusionUNet(nn.Module):
     def __init__(self, in_nc, out_nc, nf, ch_mult=[1, 2, 4, 4], spatial_transformer_layer=None,
                     context_dim=512, use_degra_context=True, use_image_context=False, upscale=1, transformer_depth=1, deg_types=None, 
-                    daclip_deg_emb=True, use_first_stage=None, context_emb_shape=None):
+                    daclip_deg_emb=True, use_restorer=None, context_emb_shape=None):
         super().__init__()
         self.depth = len(ch_mult)
         self.upscale = upscale # not used
@@ -34,7 +33,7 @@ class ConditionalUNet2d(nn.Module):
         self.use_degra_context = use_degra_context
         self.deg_types = deg_types
         self.daclip_deg_emb = daclip_deg_emb
-        self.use_first_stage = use_first_stage
+        self.use_restorer = use_restorer
         self.context_emb_shape = context_emb_shape
         print(f"Use context embedding shape: {context_emb_shape}")
         logger.info("Use context embedding shape: {}".format(context_emb_shape))
@@ -127,8 +126,8 @@ class ConditionalUNet2d(nn.Module):
                 Upsample(dim_out, dim_in) if i!=0 else default_conv(dim_out, dim_in)
             ]))
 
-            # FS Encoder
-            if self.use_first_stage:
+            # Encoder for the regression-restorer prediction (x̂_R)
+            if self.use_restorer:
                 if context_emb_shape == '1d' or context_emb_shape == '1d2d_parallel':
                     self.cond_downs.append(nn.ModuleList([
                         block_class(dim_in=dim_in, dim_out=dim_in, time_emb_dim=time_dim),
@@ -139,7 +138,7 @@ class ConditionalUNet2d(nn.Module):
                         block_class(dim_in=dim_in, dim_out=dim_in, time_emb_dim=time_dim, use_dropout=False),
                         Downsample(dim_in, dim_out) if i != (self.depth-1) else Identity()
                     ]))
-        if self.use_first_stage:
+        if self.use_restorer:
             self.init_conv_cond = default_conv(in_nc, nf, 7)
             if context_emb_shape == '1d' or context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel':
                 self.pooling = nn.AdaptiveAvgPool2d(1)
@@ -167,7 +166,7 @@ class ConditionalUNet2d(nn.Module):
             self.mid_attn = Residual(PreNorm(mid_dim, LinearAttention(mid_dim)))
         self.mid_block2 = block_class(dim_in=mid_dim, dim_out=mid_dim, time_emb_dim=time_dim)
 
-        if not self.use_first_stage:
+        if not self.use_restorer:
             self.final_res_block = block_class(dim_in=nf * 2, dim_out=nf, time_emb_dim=time_dim)
         else:
             self.final_res_block = block_class(dim_in=nf * 3, dim_out=nf, time_emb_dim=time_dim)
@@ -198,7 +197,7 @@ class ConditionalUNet2d(nn.Module):
             processed_types.append(self.deg_types.index(target_d))
         return torch.tensor(processed_types)
 
-    def forward(self, xt, cond, time, text_context=None, image_context=None, deg_type=None, FS=None, img_name=None):
+    def forward(self, xt, cond, time, text_context=None, image_context=None, deg_type=None, reg_pred=None, img_name=None):
 
         if isinstance(time, int) or isinstance(time, float):
             time = torch.tensor([time]).to(xt.device)
@@ -215,8 +214,8 @@ class ConditionalUNet2d(nn.Module):
         t = self.time_mlp(time) 
 
         # residual_context = []
-        if self.use_first_stage:
-            residual_emb_2d = self.init_conv_cond(FS)
+        if self.use_restorer:
+            residual_emb_2d = self.init_conv_cond(reg_pred)
             emb_2d_hr = residual_emb_2d.clone()
             for layer, (b1, downsample) in enumerate(self.cond_downs):
                 residual_emb_2d = b1(residual_emb_2d, t)
@@ -239,10 +238,10 @@ class ConditionalUNet2d(nn.Module):
 
             # if self.use_image_context and image_context is not None:
             emb_1d, emb_2d = None, None
-            if self.use_first_stage and (self.context_emb_shape == '1d' or self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel'):
+            if self.use_restorer and (self.context_emb_shape == '1d' or self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel'):
                 emb_1d = residual_emb_1d.unsqueeze(1)
                 self.emb_1d = emb_1d
-            if self.use_first_stage and (self.context_emb_shape == '2d' or self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel'):
+            if self.use_restorer and (self.context_emb_shape == '2d' or self.context_emb_shape == '1d2d' or self.context_emb_shape == '1d2d_parallel'):
                 emb_2d = residual_emb_2d
                 self.emb_2d = emb_2d
             # else:
@@ -254,7 +253,7 @@ class ConditionalUNet2d(nn.Module):
             h.append(x)
 
             x = b2(x, t)
-            if self.use_first_stage:
+            if self.use_restorer:
                 if self.context_emb_shape == '1d':
                     x = attn(x, context=emb_1d)
                 elif self.context_emb_shape == '2d':
@@ -281,61 +280,6 @@ class ConditionalUNet2d(nn.Module):
             x = self.mid_attn(x)
         x = self.mid_block2(x, t)
 
-        # # Visualization of Attention Map
-        # # self.mid_transformer = self.mid_attn.fn.fn.transformer_blocks[0]
-        # local_attention_map = self.downs[3][2].fn.fn.transformer_blocks[0].local_attention_map
-        # global_attention_map = self.downs[3][2].fn.fn.transformer_blocks[0].global_attention_map
-        # # attention_map = self.mid_attn.fn.fn.transformer_blocks[0].local_attention_map
-        # # print(attention_map.shape)
-        # if time.item() == 1:
-        #     num_heads = 2
-        #     height, width = xt.shape[-2:]
-        #     height, width = height // 8, width // 8
-        #     # choose query pixels (y, x)
-        #     query_pixels = [
-        #         (5, 5), (5, width // 2), (5, width - 5),
-        #         (height // 2, 5), (height // 2, width // 2), (height // 2, width - 5),
-        #         (height - 5, 5), (height - 5, width // 2), (height - 5, width - 5),
-        #     ]
-        #     num_queries = len(query_pixels) + 1
-        #     fig, axes = plt.subplots(
-        #         num_heads, num_queries, 
-        #         figsize=(2*num_queries, 2*num_heads),
-        #         gridspec_kw={'wspace': 0.05, 'hspace': 0.2},
-        #         # constrained_layout=True,
-        #     )
-        #     fig.subplots_adjust(left=0.05, right=0.95, top=0.90, bottom=0.05, wspace=0.05, hspace=0.05)
-
-        #     for head in range(num_heads):
-        #         local_attn_head = local_attention_map[head]
-        #         global_attn_head = global_attention_map[head]
-        #         # print(attn_head.shape)
-                
-        #         ### global attention map
-        #         attn2d = global_attn_head.reshape(height, width).float().cpu()
-        #         attn2d = (attn2d - attn2d.min()) / (attn2d.max() - attn2d.min())
-        #         ax = axes[head, 0] if num_heads > 1 else axes[0]
-        #         im = ax.imshow(attn2d, cmap="inferno")
-        #         ax.axis("off")
-
-        #         ### local attention map
-        #         for q_idx, (pos_y, pos_x) in enumerate(query_pixels):
-        #             ax = axes[head, 1+q_idx] if num_heads > 1 else axes[1+q_idx]  # handle single row case
-        #             query_idx = pos_y * width + pos_x
-        #             attn2d = local_attn_head[query_idx].reshape(height, width).float().cpu()
-        #             # attn2d = attn2d / attn2d.max()
-        #             attn2d = (attn2d - attn2d.min()) / (attn2d.max() - attn2d.min())
-
-        #             im = ax.imshow(attn2d, cmap="inferno")
-        #             ax.scatter(pos_x, pos_y, c='cyan', s=40, marker='o', edgecolors='black')
-        #             ax.axis("off")
-            
-        #     cbar_ax = fig.add_axes([0.70, 0.97, 0.25, 0.015])
-        #     cbar = fig.colorbar(im, cax=cbar_ax, orientation='horizontal')
-        #     cbar.ax.tick_params(labelsize=8)
-        #     # plt.tight_layout(pad=0.4)
-        #     plt.savefig(f"visualization/attn_map/attn_grid_{deg_type[0]}_{img_name}.png", dpi=300, transparent=True)
-
         ##### UNet UpBlocks
         for layer, (b1, b2, attn, upsample) in enumerate(self.ups):
             x = torch.cat([x, h.pop()], dim=1)
@@ -355,7 +299,7 @@ class ConditionalUNet2d(nn.Module):
                 x = attn(x)
             x = upsample(x)
 
-        if not self.use_first_stage:
+        if not self.use_restorer:
             x = torch.cat([x, x_], dim=1)
         else:
             x = torch.cat([x, x_, emb_2d_hr], dim=1)

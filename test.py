@@ -10,7 +10,6 @@ import yaml
 import numpy as np
 import torch
 import lpips
-import matplotlib.pyplot as plt
 
 import options as option
 from models import create_model
@@ -26,8 +25,8 @@ parser.add_argument("--remove_deg", type=str, default=None, help="Remove degrada
 args = parser.parse_args()
 opt = option.parse(args.opt, is_train=False)
 opt = option.dict_to_nonedict(opt)
-opt_ff = option.simple_parse(opt['reg_restorer_opt'])
-opt_ff["gpu_ids"] = opt["gpu_ids"]
+opt_restorer = option.simple_parse(opt['restorer_opt'])
+opt_restorer["gpu_ids"] = opt["gpu_ids"]
 
 opt = option.dict_to_nonedict(opt)
 
@@ -84,11 +83,10 @@ for dataset_name in opt["datasets"]:
     test_loaders.append(test_loader)
 
 # load pretrained model by default
-model = create_model(opt, opt_ff=opt_ff)
+model = create_model(opt, opt_restorer=opt_restorer)
 device = model.device
 deg_list = opt['distortion']
 
-# sde = util.IRSDE(max_sigma=opt["sde"]["max_sigma"], T=opt["sde"]["T"], schedule=opt["sde"]["schedule"], eps=opt["sde"]["eps"], k=opt["sde"]["k"], device=device)
 sde = util.IRSDE(**opt["sde"], device=device)
 sde.set_model(model.model)
 lpips_fn = lpips.LPIPS(net='alex').to(device)
@@ -96,9 +94,8 @@ lpips_fn = lpips.LPIPS(net='alex').to(device)
 scale = opt['degradation']['scale']
 sampling_mode = opt["sde"]["sampling_mode"]
 
-all_deg_feats = {}
-FS_time = []
-SS_time = []
+restorer_time = []
+diffusion_time = []
 for test_loader in test_loaders:
     test_set_name = test_loader.dataset.opt["name"]  # path opt['']
     logger.info("\nTesting [{:s}]...".format(test_set_name))
@@ -112,7 +109,6 @@ for test_loader in test_loaders:
     test_results["ssim"] = []
     test_results["lpips"] = []
     test_times = []
-    deg_feats = []
     for i, test_data in enumerate(tqdm(test_loader, desc=test_set_name, dynamic_ncols=True)):
         # if i >= 20:
         #     break
@@ -125,7 +121,7 @@ for test_loader in test_loaders:
         img_name = os.path.splitext(os.path.basename(img_path))[0]
 
         #### input dataset_LQ
-        LQ, GT, FS = test_data["LQ"], test_data.get("GT", None), test_data.get("FS", None)
+        LQ, GT = test_data["LQ"], test_data.get("GT", None)
         deg_type = [test_set_name]
 
         h, w = LQ.shape[2], LQ.shape[3]
@@ -163,7 +159,7 @@ for test_loader in test_loaders:
                 GT[:, :, h_half:, w_half:]
             ]
             outputs = []
-            FSs = []
+            reg_preds = []
 
             for LQ_q, GT_q in zip(LQ_quads, GT_quads):
                 noisy_state = sde.noise_state(LQ_q)
@@ -175,21 +171,21 @@ for test_loader in test_loaders:
 
                 output = util.tensor2img(visuals["Output"].squeeze())  # uint8  (H, W, C)
                 outputs.append(output)
-                FSs.append(util.tensor2img(visuals["FS"].squeeze()))
+                reg_preds.append(util.tensor2img(visuals["reg_pred"].squeeze()))
             top = np.concatenate([outputs[0], outputs[1]], axis=1)      # concatenate width
             bottom = np.concatenate([outputs[2], outputs[3]], axis=1)   # concatenate width
             output = np.concatenate([top, bottom], axis=0)          # concatenate height
             output = torch.tensor(output, dtype=torch.float32).permute(2, 0, 1)
             output = output[[2, 1, 0], :, :] / 255
             
-            top_fs = np.concatenate([FSs[0], FSs[1]], axis=1)      # concatenate width
-            bottom_fs = np.concatenate([FSs[2], FSs[3]], axis=1)   # concatenate width
-            fs_img = np.concatenate([top_fs, bottom_fs], axis=0)          # concatenate height
+            top_restorer = np.concatenate([reg_preds[0], reg_preds[1]], axis=1)      # concatenate width
+            bottom_restorer = np.concatenate([reg_preds[2], reg_preds[3]], axis=1)   # concatenate width
+            restorer_img = np.concatenate([top_restorer, bottom_restorer], axis=0)          # concatenate height
 
             output_img = util.tensor2img(output.detach().squeeze())
-            LQ_        = util.tensor2img(LQ.detach().clone().squeeze())
-            GT_        = util.tensor2img(GT.detach().clone().squeeze())
-            FS_        = util.tensor2img(torch.tensor(fs_img).squeeze())
+            LQ_       = util.tensor2img(LQ.detach().clone().squeeze())
+            GT_       = util.tensor2img(GT.detach().clone().squeeze())
+            restorer_ = util.tensor2img(torch.tensor(restorer_img).squeeze())
         else:
             noisy_state = sde.noise_state(LQ)
 
@@ -202,35 +198,12 @@ for test_loader in test_loaders:
             output_img = util.tensor2img(output)  # uint8
             
             LQ_ = util.tensor2img(visuals["Input"].squeeze())  # uint8
-            FS_ = util.tensor2img(visuals["FS"].squeeze())
+            restorer_ = util.tensor2img(visuals["reg_pred"].squeeze())
             if need_GT:
                 GT_ = util.tensor2img(visuals["GT"].squeeze())  # uint8
 
-        FS_time.append(model.time_measure["fs_time"])
-        SS_time.append(model.time_measure["generation_time"])
-
-        total_peak_bytes = torch.cuda.max_memory_allocated() 
-        reserved_bytes = torch.cuda.max_memory_reserved()
-
-        # print(f"Actual Tensor Usage: {total_peak_bytes / 1024**3:.2f} GB")
-        # print(f"Total GPU Reserved: {reserved_bytes / 1024**3:.2f} GB")
-        # if len(FS_time) == 100:
-        #     print("FS_time: ", np.mean(FS_time))
-        #     print("SS_time: ", np.mean(SS_time))
-        # emb_1d = model.model.module.emb_1d.cpu().detach()
-        # emb_2d = model.model.module.emb_2d.cpu().detach().to(torch.float32)
-        # feat = emb_2d[0]  # remove batch dimension → (512, 60, 40)
-
-        # plt.figure(figsize=(10, 2))
-        # for i in range(4):  # show first 16 channels
-        #     plt.subplot(1, 4, i+1)
-        #     plt.imshow(feat[i].detach().cpu(), cmap="plasma")   # [viridis, ]
-        #     plt.axis("off")
-        # plt.tight_layout()
-        # # plt.show()
-        # plt.savefig(f"visualization/2d_emb/emb_2d_{test_set_name}_{img_name}.png", dpi=300, transparent=True)
-        # print(emb_2d.shape)
-        # deg_feats.append(emb_1d.squeeze(dim=1))
+        restorer_time.append(model.time_measure["restorer_time"])
+        diffusion_time.append(model.time_measure["generation_time"])
 
         if not opt.get("skip_save_img"):
             suffix = opt["suffix"]
@@ -242,19 +215,19 @@ for test_loader in test_loaders:
 
             # remove it if you only want to save output images
             LQ_img_path = os.path.join(dataset_dir, img_name + "_LQ.png")
-            FS_img_path = os.path.join(dataset_dir, img_name + "_FS.png")
+            restorer_img_path = os.path.join(dataset_dir, img_name + "_restorer.png")
             util.save_img(LQ_, LQ_img_path)
-            util.save_img(FS_, FS_img_path)
+            util.save_img(restorer_, restorer_img_path)
             if need_GT:
                 GT_img_path = os.path.join(dataset_dir, img_name + "_HQ.png")
                 util.save_img(GT_, GT_img_path)
 
         if need_GT:
             gt_img = GT_ / 255.0
-            fs_img = FS_ / 255.0
+            restorer_img = restorer_ / 255.0
             sr_img = output_img / 255.0
 
-            fs_psnr = util.calculate_psnr(fs_img * 255, gt_img * 255)
+            restorer_psnr = util.calculate_psnr(restorer_img * 255, gt_img * 255)
             psnr = util.calculate_psnr(sr_img * 255, gt_img * 255)
             ssim = util.calculate_ssim(sr_img * 255, gt_img * 255)
             lp_score = lpips_fn(
@@ -265,8 +238,8 @@ for test_loader in test_loaders:
             test_results["lpips"].append(lp_score)
 
             logger.info(
-                "img{:3d}:{:15s} - PSNR: {:.6f} dB; SSIM: {:.6f}; LPIPS: {:.6f}; FS_PSNR: {:.6f}.".format(
-                    i, img_name, psnr, ssim, lp_score, fs_psnr
+                "img{:3d}:{:15s} - PSNR: {:.6f} dB; SSIM: {:.6f}; LPIPS: {:.6f}; Restorer-PSNR: {:.6f}.".format(
+                    i, img_name, psnr, ssim, lp_score, restorer_psnr
                 )
             )
 
@@ -298,17 +271,15 @@ for test_loader in test_loaders:
                 ch_bias = [out_f[..., c].mean() - gt_f[..., c].mean() for c in range(out_f.shape[2])]
                 logger.info(
                     "   [diag] mean_bias={:+.3f} ch_bias=[{:+.2f},{:+.2f},{:+.2f}] gain_g={:.4f} | "
-                    "PSNR raw={:.4f} affine_global={:.4f} affine_perch={:.4f} FS={:.4f} | "
-                    "recovered_global={:+.4f}dB recovered_perch={:+.4f}dB (gap_to_FS={:+.4f}dB)".format(
+                    "PSNR raw={:.4f} affine_global={:.4f} affine_perch={:.4f} restorer={:.4f} | "
+                    "recovered_global={:+.4f}dB recovered_perch={:+.4f}dB (gap_to_restorer={:+.4f}dB)".format(
                         mean_bias, ch_bias[0], ch_bias[1], ch_bias[2], a_g,
-                        psnr, psnr_ag, psnr_ac, fs_psnr,
-                        psnr_ag - psnr, psnr_ac - psnr, fs_psnr - psnr
+                        psnr, psnr_ag, psnr_ac, restorer_psnr,
+                        psnr_ag - psnr, psnr_ac - psnr, restorer_psnr - psnr
                     )
                 )
         else:
             logger.info(img_name)
-
-    all_deg_feats[test_set_name] = deg_feats
 
     if len(test_results["psnr"]) != 0:
         ave_lpips = sum(test_results["lpips"]) / len(test_results["lpips"])

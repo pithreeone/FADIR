@@ -81,20 +81,15 @@ class IRSDE(SDE):
     '''
     Let timestep t start from 1 to T, state t=0 is never used
     '''
-    def __init__(self, max_sigma, T=100, sample_T=-1, schedule='cosine', eps=0.01, sampling_noise_scheduler='hard_cutoff',
-                k=1.0, gamma=1, sigmoid_steepness=10, eta_constant=0, dc_weight=0.0, device=None, **kwargs):
+    def __init__(self, max_sigma, T=100, sample_T=-1, schedule='cosine', eps=0.01, gamma=0, rho=0.0, device=None, **kwargs):
         super().__init__(T, device)
         self.max_sigma = max_sigma / 255 if max_sigma >= 1 else max_sigma
         self.sample_T = self.T if sample_T < 0 else sample_T
         self.sample_scale = self.T / self.sample_T
         self._initialize(self.max_sigma, self.sample_T, schedule, eps)
-        self.sampling_noise_scheduler = sampling_noise_scheduler
-        self.k = k
-        self.gamma = gamma
-        self.sigmoid_steepness = sigmoid_steepness
-        self.eta_constant = eta_constant
-        self.dc_weight = dc_weight   # FS-anchor guidance strength (0 = off)
-        self.fs_anchor = None        # set per-call in reverse_posterior from FS kwarg
+        self.gamma = gamma   # sampling noise scale (0 = deterministic D.S., 1 = stochastic S.S.)
+        self.rho = rho       # trajectory-anchoring strength (0 = off)
+        self.anchor = None   # regression-restorer prediction, set per-call in reverse_posterior
 
     def _initialize(self, max_sigma, T, schedule, eps=0.01):
 
@@ -210,21 +205,6 @@ class IRSDE(SDE):
         # need to pre-set mu and score_model
         return self.model(x, self.mu, t * scale, **kwargs)
 
-    def get_schedule_weight(self, t):
-        t_norm = t / self.sample_T
-        if self.sampling_noise_scheduler == 'hard_cutoff':
-            return 0.0 if t_norm <= self.k else 1.0
-        elif self.sampling_noise_scheduler == 'linear':
-            return t_norm ** self.gamma
-        elif self.sampling_noise_scheduler == 'cosine':
-            return math.cos((1 - t_norm) * math.pi / 2) ** self.gamma
-        elif self.sampling_noise_scheduler == 'sigmoid':
-            return 1.0 / (1.0 + math.exp(-self.sigmoid_steepness * (t_norm - 0.5)))
-        elif self.sampling_noise_scheduler == 'constant':
-            return self.eta_constant
-        else:
-            raise ValueError(f'Unknown noise scheduler: {self.sampling_noise_scheduler}')
-
     # optimum x_{t-1}
     def reverse_optimum_step(self, xt, x0, t):
         A = torch.exp(-self.thetas[t] * self.dt)
@@ -249,17 +229,17 @@ class IRSDE(SDE):
         return (0.5 * log_posterior_var).exp() * self.max_sigma
 
     def reverse_posterior_step(self, xt, noise, t):
-        eta = self.get_schedule_weight(t)
+        gamma = self.gamma
         x0 = self.get_init_state_from_noise(xt, noise, t)
-        # Data-consistency guidance: pull the predicted clean image toward the FS
-        # anchor so the trajectory re-synthesizes texture around the higher-fidelity
-        # estimate instead of drifting away from it (dc_weight=0 -> unchanged).
-        if self.dc_weight and self.fs_anchor is not None:
-            x0 = x0 + self.dc_weight * (self.fs_anchor - x0)
+        # Trajectory anchoring: pull the predicted clean image toward the
+        # regression-restorer prediction so the trajectory re-synthesizes texture
+        # around the higher-fidelity estimate instead of drifting away from it
+        # (rho=0 -> unchanged).
+        if self.rho and self.anchor is not None:
+            x0 = x0 + self.rho * (self.anchor - x0)
         mean = self.reverse_optimum_step(xt, x0, t)
         std = self.reverse_optimum_std(t)
-        # return mean + std * eta * torch.randn_like(xt) + (1-eta)*std*noise
-        return mean + std * eta * torch.randn_like(xt)
+        return mean + std * gamma * torch.randn_like(xt)
 
     def sigma(self, t):
         return self.sigmas[t]
@@ -328,8 +308,8 @@ class IRSDE(SDE):
     def reverse_posterior(self, xt, T=-1, save_states=False, save_dir='posterior_state', **kwargs):
         T = self.sample_T if T < 0 else T
 
-        # FS output (first-stage estimate) used as the data-consistency anchor
-        self.fs_anchor = kwargs.get('FS', None)
+        # Regression-restorer prediction used as the trajectory anchor
+        self.anchor = kwargs.get('reg_pred', None)
 
         x = xt.clone()
         # Inner per-step bar is off by default (it would flood a multi-image

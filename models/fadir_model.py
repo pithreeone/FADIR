@@ -19,14 +19,13 @@ from models.modules.loss import MatchingLoss
 
 from .base_model import BaseModel
 import time
-from utils.post_processing import color_correction
 
 logger = logging.getLogger("base")
 
 
-class DenoisingModel(BaseModel):
-    def __init__(self, opt, opt_ff=None):
-        super(DenoisingModel, self).__init__(opt)
+class FADIRModel(BaseModel):
+    def __init__(self, opt, opt_restorer=None):
+        super(FADIRModel, self).__init__(opt)
 
         dtype_map = {
             "float16": torch.float16,
@@ -41,33 +40,33 @@ class DenoisingModel(BaseModel):
             self.rank = -1  # non dist training
         train_opt = opt["train"]
 
-        if opt_ff is not None:
-            self.opt_ff = opt_ff
-            self.fs_model = networks.define_G(opt_ff).to(self.device)
+        if opt_restorer is not None:
+            self.opt_restorer = opt_restorer
+            self.restorer = networks.define_G(opt_restorer).to(self.device)
         else:
-            self.fs_model = None
+            self.restorer = None
 
         # define network and load pretrained models
         self.model = networks.define_G(opt).to(self.device)
         num_params = sum(p.numel() for p in self.model.parameters())
         print("Total parameters: {:.2f} M".format(num_params / 1e6))
-        logger.info(self.fs_model)
+        logger.info(self.restorer)
         logger.info(self.model)
         
         if opt["dist"]:
             self.model = DistributedDataParallel(
                 self.model, device_ids=[torch.cuda.current_device()]
             )
-            if self.fs_model is not None:
-                self.fs_model = DistributedDataParallel(
-                    self.fs_model, device_ids=[torch.cuda.current_device()]
+            if self.restorer is not None:
+                self.restorer = DistributedDataParallel(
+                    self.restorer, device_ids=[torch.cuda.current_device()]
                 )
-                self.fs_model.eval()
+                self.restorer.eval()
         else:
             self.model = DataParallel(self.model)
         # print network
         # self.print_network()
-        self.load_fs()
+        self.load_restorer()
         self.load()
 
         if self.is_train:
@@ -77,7 +76,7 @@ class DenoisingModel(BaseModel):
             loss_type = opt['train']['loss_type']
             self.loss_fn = MatchingLoss(loss_type, is_weighted).to(self.device)
             self.weight = opt['train']['weight']
-            self.use_first_stage = opt['network_G']['setting']['use_first_stage']
+            self.use_restorer = opt['network_G']['setting']['use_restorer']
 
             # optimizers
             wd_G = train_opt["weight_decay_G"] if train_opt["weight_decay_G"] else 0
@@ -145,14 +144,14 @@ class DenoisingModel(BaseModel):
             self.ema = EMA(self.model, beta=0.9995, update_every=10).to(self.device)
             self.log_dict = OrderedDict()
 
-    def feed_data(self, state, LQ, GT=None, FS=None, text_context=None, image_context=None, deg_type=None):
+    def feed_data(self, state, LQ, GT=None, reg_pred=None, text_context=None, image_context=None, deg_type=None):
         self.state = state.to(self.device)    # noisy_state
         self.condition = LQ.to(self.device)  # LQ
         if GT is not None:
             self.state_0 = GT.to(self.device)  # GT
-        self.FS = None
-        if FS is not None:
-            self.FS = FS.to(self.device)
+        self.reg_pred = None
+        if reg_pred is not None:
+            self.reg_pred = reg_pred.to(self.device)
         self.text_context = text_context
         self.image_context = image_context
         self.deg_type = deg_type
@@ -165,21 +164,12 @@ class DenoisingModel(BaseModel):
 
             timesteps = timesteps.to(self.device)
 
-            ### First stage prediction
-            # if np.random.rand() > 0.5:
-            #     with torch.no_grad():
-            #         self.FS = (self.fs_model(self.condition * 2.0 - 1.0) + 1.0) / 2.0
-
-            #     # Get noise and score
-            #     noise = sde.noise_fn(self.state, timesteps.squeeze(), text_context=self.text_context, image_context=self.image_context, deg_type=self.deg_type, FS=self.FS)
-            # else:
-            
-            ### Use FS training
-            if self.use_first_stage:
+            ### Condition on the frozen regression restorer's prediction
+            if self.use_restorer:
                 with torch.no_grad():
-                    FS, dec_feats, _ = self.fs_model(self.condition * 2.0 - 1.0, return_dec_feat=True, deg_type=self.deg_type)
-                    self.FS = (FS + 1.0) / 2.0
-            noise = sde.noise_fn(self.state, timesteps.squeeze(), text_context=self.text_context, image_context=self.image_context, deg_type=self.deg_type, FS=self.FS)
+                    reg_pred, dec_feats, _ = self.restorer(self.condition * 2.0 - 1.0, return_dec_feat=True, deg_type=self.deg_type)
+                    self.reg_pred = (reg_pred + 1.0) / 2.0
+            noise = sde.noise_fn(self.state, timesteps.squeeze(), text_context=self.text_context, image_context=self.image_context, deg_type=self.deg_type, reg_pred=self.reg_pred)
             score = sde.get_score_from_noise(noise, timesteps)
 
             # Learning the maximum likelihood objective for state x_{t-1}
@@ -201,27 +191,22 @@ class DenoisingModel(BaseModel):
             self.model.eval()
             with torch.no_grad():
                 time_stamp0 = time.time()
-                if self.FS is None:
+                if self.reg_pred is None:
                     with torch.no_grad():
-                        self.FS = (self.fs_model(self.condition * 2.0 - 1.0, deg_type=self.deg_type) + 1.0) / 2.0
+                        self.reg_pred = (self.restorer(self.condition * 2.0 - 1.0, deg_type=self.deg_type) + 1.0) / 2.0
                 time_stamp1 = time.time()
                 if mode == 'sde':
-                    self.output = sde.reverse_sde(self.state, save_states=save_states, text_context=self.text_context, image_context=self.image_context, deg_type=self.deg_type, FS=self.FS, **kwargs)
+                    self.output = sde.reverse_sde(self.state, save_states=save_states, text_context=self.text_context, image_context=self.image_context, deg_type=self.deg_type, reg_pred=self.reg_pred, **kwargs)
                 elif mode == 'ode':
-                    self.output = sde.reverse_ode(self.state, save_states=save_states, text_context=self.text_context, image_context=self.image_context, deg_type=self.deg_type, FS=self.FS, **kwargs)
+                    self.output = sde.reverse_ode(self.state, save_states=save_states, text_context=self.text_context, image_context=self.image_context, deg_type=self.deg_type, reg_pred=self.reg_pred, **kwargs)
                 else:
-                    self.output = sde.reverse_posterior(self.state, save_states=save_states, text_context=self.text_context, image_context=self.image_context, deg_type=self.deg_type, FS=self.FS, **kwargs)
+                    self.output = sde.reverse_posterior(self.state, save_states=save_states, text_context=self.text_context, image_context=self.image_context, deg_type=self.deg_type, reg_pred=self.reg_pred, **kwargs)
                 time_stamp2 = time.time()
-        
-        # color correction
-        # self.output = color_correction(self.output, self.FS, colorfix_type='adain')
 
-        
         self.time_measure = {
-            "fs_time": time_stamp1 - time_stamp0,
+            "restorer_time": time_stamp1 - time_stamp0,
             "generation_time": time_stamp2 - time_stamp1
         }
-        # logger.info(f"FS time: {self.time_measure['fs_time']}, Inference time: {self.time_measure['generation_time']}")
 
         self.model.train()
 
@@ -232,7 +217,7 @@ class DenoisingModel(BaseModel):
         out_dict = OrderedDict()
         out_dict["Input"] = self.condition.detach()[0].float().cpu()
         out_dict["Output"] = self.output.detach()[0].float().cpu()
-        out_dict["FS"] = self.FS
+        out_dict["reg_pred"] = self.reg_pred
         if need_GT:
             out_dict["GT"] = self.state_0.detach()[0].float().cpu()
         return out_dict
@@ -261,11 +246,11 @@ class DenoisingModel(BaseModel):
             logger.info("Loading model for G [{:s}] ...".format(load_path_G))
             self.load_network(load_path_G, self.model, self.opt["path"]["strict_load"])
 
-    def load_fs(self):
-        load_path_G = self.opt_ff["path"]["pretrain_model_G"]
+    def load_restorer(self):
+        load_path_G = self.opt_restorer["path"]["pretrain_model_G"]
         if load_path_G is not None:
-            logger.info("Loading first-stage model [{:s}] ...".format(load_path_G))
-            self.load_network(load_path_G, self.fs_model, self.opt_ff["path"]["strict_load"])
+            logger.info("Loading regression restorer [{:s}] ...".format(load_path_G))
+            self.load_network(load_path_G, self.restorer, self.opt_restorer["path"]["strict_load"])
 
     def save(self, iter_label):
         self.save_network(self.model, "G", iter_label)

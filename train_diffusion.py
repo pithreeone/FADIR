@@ -15,15 +15,11 @@ from torch.utils.data import Subset
 from tqdm import tqdm
 # from IPython import embed
 
-# import open_clip
-
 import options as option
 from models import create_model
 
-# import open_clip
 import utils as util
 from data import create_dataloader, create_dataset
-from data.build_testsets import get_testsets
 from data.data_sampler import DistIterSampler
 
 from data.util import bgr2ycbcr
@@ -148,8 +144,8 @@ def main():
     parser.add_argument("--local-rank", type=int, default=0)
     args = parser.parse_args()
     opt = option.parse(args.opt, is_train=True)
-    opt_ff = option.simple_parse(opt['reg_restorer_opt'])
-    opt_ff["gpu_ids"] = opt["gpu_ids"]
+    opt_restorer = option.simple_parse(opt['restorer_opt'])
+    opt_restorer["gpu_ids"] = opt["gpu_ids"]
 
     # convert to NoneDict, which returns None for missing keys
     opt = option.dict_to_nonedict(opt)
@@ -165,7 +161,7 @@ def main():
         rank = -1
         print("Disabled distributed training.")
     else:
-        opt_ff["dist"] = True
+        opt_restorer["dist"] = True
         opt["dist"] = True
         opt["dist"] = True
         init_dist()
@@ -279,8 +275,6 @@ def main():
                     )
                 )
         elif phase == "val":
-            testset_config = "options/eval5d.yaml"
-            # val_set = get_testsets(testset_config, process_mode='val')
             val_set = create_dataset(dataset_opt, split=phase)
             val_set = Subset(val_set, range(min(40, len(val_set))))
             print(f"Number of val images: {min(40, len(val_set))}")
@@ -297,7 +291,7 @@ def main():
     assert val_loader is not None
 
     #### create model
-    model = create_model(opt, opt_ff=opt_ff)
+    model = create_model(opt, opt_restorer=opt_restorer)
     device = model.device
 
     #### resume training
@@ -315,7 +309,7 @@ def main():
         current_step = 0
         start_epoch = 0
 
-    sde = util.IRSDE(max_sigma=opt["sde"]["max_sigma"], T=opt["sde"]["T"], schedule=opt["sde"]["schedule"], eps=opt["sde"]["eps"], k=opt["sde"]["k"], device=device)
+    sde = util.IRSDE(**opt["sde"], device=device)
     sde.set_model(model.model)
 
     scale = opt['degradation']['scale']
@@ -364,7 +358,7 @@ def main():
             # validation, to produce ker_map_list(fake)
             if current_step % opt["train"]["val_freq"] == 0 and rank <= 0:
                 avg_psnr = 0.0
-                avg_psnr_fs = 0.0
+                avg_psnr_restorer = 0.0
                 idx = 0
                 for _, val_data in enumerate(val_loader):
                     torch.cuda.empty_cache()
@@ -396,25 +390,25 @@ def main():
                             GT[:, :, h_half:, w_half:]
                         ]
                         outputs = []
-                        FSs = []
+                        reg_preds = []
 
                         for LQ_q, GT_q in zip(LQ_quads, GT_quads):
                             noisy_state = sde.noise_state(LQ_q)
                             # valid Predictor
-                            model.feed_data(noisy_state, LQ_q, GT_q, text_context=degra_context, image_context=image_context, deg_type=deg_type)
+                            model.feed_data(noisy_state, LQ_q, GT_q, deg_type=deg_type)
                             # model.feed_data(noisy_state, LQ, GT) # xt, mu, x0
                             model.test(sde)
                             visuals = model.get_current_visuals()
 
                             output = util.tensor2img(visuals["Output"].squeeze())  # uint8
                             outputs.append(output)
-                            FSs.append(util.tensor2img(visuals["FS"].squeeze()))
+                            reg_preds.append(util.tensor2img(visuals["reg_pred"].squeeze()))
                         top = np.concatenate([outputs[0], outputs[1]], axis=1)      # concatenate width
                         bottom = np.concatenate([outputs[2], outputs[3]], axis=1)   # concatenate width
                         output = np.concatenate([top, bottom], axis=0)          # concatenate height
-                        top_fs = np.concatenate([FSs[0], FSs[1]], axis=1)      # concatenate width
-                        bottom_fs = np.concatenate([FSs[2], FSs[3]], axis=1)   # concatenate width
-                        fs_img = np.concatenate([top_fs, bottom_fs], axis=0)          # concatenate height
+                        top_restorer = np.concatenate([reg_preds[0], reg_preds[1]], axis=1)      # concatenate width
+                        bottom_restorer = np.concatenate([reg_preds[2], reg_preds[3]], axis=1)   # concatenate width
+                        restorer_img = np.concatenate([top_restorer, bottom_restorer], axis=0)          # concatenate height
                     else:
                         noisy_state = sde.noise_state(LQ)
 
@@ -425,7 +419,7 @@ def main():
                         visuals = model.get_current_visuals()
 
                         output = util.tensor2img(visuals["Output"].squeeze())  # uint8
-                        fs_img = util.tensor2img(model.FS.squeeze())
+                        restorer_img = util.tensor2img(model.reg_pred.squeeze())
 
                     gt_img = util.tensor2img(GT.squeeze())  # uint8
                     lq_img = util.tensor2img(LQ.squeeze())
@@ -433,33 +427,33 @@ def main():
                     util.save_img(output, f"{opt['path']['experiments_root']}/val_images/{idx}_{deg_type[0]}_SR.png")
                     util.save_img(gt_img, f"{opt['path']['experiments_root']}/val_images/{idx}_{deg_type[0]}_GT.png")
                     util.save_img(lq_img, f"{opt['path']['experiments_root']}/val_images/{idx}_{deg_type[0]}_LQ.png")
-                    util.save_img(fs_img, f'{opt["path"]["experiments_root"]}/val_images/{idx}_{deg_type[0]}_FS.png')
+                    util.save_img(restorer_img, f'{opt["path"]["experiments_root"]}/val_images/{idx}_{deg_type[0]}_restorer.png')
 
                     # calculate PSNR
                     avg_psnr += util.calculate_psnr(output, gt_img)
-                    avg_psnr_fs += util.calculate_psnr(fs_img, gt_img)
+                    avg_psnr_restorer += util.calculate_psnr(restorer_img, gt_img)
                     idx += 1
 
                     if idx > 99:
                         break
 
                 avg_psnr = avg_psnr / idx
-                avg_psnr_fs = avg_psnr_fs / idx
+                avg_psnr_restorer = avg_psnr_restorer / idx
 
                 if avg_psnr > best_psnr:
                     best_psnr = avg_psnr
                     best_iter = current_step
 
                 # log
-                logger.info("# Validation # PSNR: {:.6f}, FS-PSNR: {:.6f}, Best PSNR: {:.6f}| Iter: {}".format(avg_psnr, avg_psnr_fs, best_psnr, best_iter))
+                logger.info("# Validation # PSNR: {:.6f}, Restorer-PSNR: {:.6f}, Best PSNR: {:.6f}| Iter: {}".format(avg_psnr, avg_psnr_restorer, best_psnr, best_iter))
                 logger_val = logging.getLogger("val")  # validation logger
                 logger_val.info(
-                    "<epoch:{:3d}, iter:{:8,d}, psnr: {:.6f}, FS-PSNR: {:.6f}".format(
-                        epoch, current_step, avg_psnr, avg_psnr_fs
+                    "<epoch:{:3d}, iter:{:8,d}, psnr: {:.6f}, Restorer-PSNR: {:.6f}".format(
+                        epoch, current_step, avg_psnr, avg_psnr_restorer
                     )
                 )
-                print("<epoch:{:3d}, iter:{:8,d}, psnr: {:.6f}, FS-PSNR: {:.6f}".format(
-                        epoch, current_step, avg_psnr, avg_psnr_fs
+                print("<epoch:{:3d}, iter:{:8,d}, psnr: {:.6f}, Restorer-PSNR: {:.6f}".format(
+                        epoch, current_step, avg_psnr, avg_psnr_restorer
                     ))
                 # tensorboard logger
                 if opt["use_tb_logger"] and "debug" not in opt["name"]:

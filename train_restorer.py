@@ -16,15 +16,11 @@ from torch.utils.data import Subset
 import torch.nn.functional as F
 # from IPython import embed
 
-# import open_clip
-
 import options as option
 from models import create_model
 
-# import open_clip
 import utils as util
 from data import create_dataloader, create_dataset
-from data.build_testsets import get_testsets
 from data.data_sampler import DistIterSampler
 
 from data.util import bgr2ycbcr
@@ -261,7 +257,6 @@ def main():
                     )
                 )
         elif phase == "val":
-            testset_config = "options/eval5d.yaml"
             val_set = create_dataset(dataset_opt, split=phase)
             val_set = Subset(val_set, range(min(opt['datasets']['val']['n_sample'], len(val_set))))
             val_loader = create_dataloader(val_set, dataset_opt, opt, None)
