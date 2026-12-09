@@ -1,0 +1,50 @@
+#### general settings
+name: classifier
+model: DegradationClassifierResnet
+distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy]
+gpu_ids: [0]
+
+degradation: # for some synthetic dataset that only have GTs
+  # for denoising
+  sigma: 25
+  noise_type: G # Gaussian noise: G
+
+  # for super-resolution
+  scale: 4
+  
+#### datasets
+datasets:
+  test1:
+   name: noisy_25
+   mode: LQGT
+   dataroot_GT: ../../../../Warehouse/Diffusion-IR/datasets/test/denoising_testsets/CBSD68
+   dataroot_LQ: ../../../../Warehouse/Diffusion-IR/datasets/test/denoising_testsets/CBSD68_25
+  test2:
+   name: rainy
+   mode: LQGT
+   dataroot_GT: ../../../../Warehouse/Diffusion-IR/datasets/test/Rain100L/target
+   dataroot_LQ: ../../../../Warehouse/Diffusion-IR/datasets/test/Rain100L/input
+  test3:
+   name: hazy
+   mode: LQGT
+   dataroot_GT: ../../../../Warehouse/Diffusion-IR/datasets/test/SOTS/GT
+   dataroot_LQ: ../../../../Warehouse/Diffusion-IR/datasets/test/SOTS/IN
+  test4:
+   name: low-light
+   mode: LQGT
+   dataroot_GT: ../../../../Warehouse/Diffusion-IR/datasets/test/LOL/high
+   dataroot_LQ: ../../../../Warehouse/Diffusion-IR/datasets/test/LOL/low
+  test5:
+   name: motion-blurry
+   mode: LQGT
+   dataroot_GT: ../../../../Warehouse/Diffusion-IR/datasets/test/GoPro/target
+   dataroot_LQ: ../../../../Warehouse/Diffusion-IR/datasets/test/GoPro/input
+  #  dataset_skip: 520
+
+#### path
+path:
+  root: ../../../../Warehouse/Diffusion-IR/daclip/
+  strict_load: true
+  # pretrain_model_path: ./experiments/daclip-sde/classifier_260213-221839/models/20000_DC.pth
+  # pretrain_model_path: ./experiments/daclip-sde/classifier_260214-113447/models/16000_DC.pth
+  pretrain_model_path: ./experiments/daclip-sde/classifier_260214-113539/models/64000_DC.pth

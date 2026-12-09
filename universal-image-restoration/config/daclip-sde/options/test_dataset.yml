@@ -1,0 +1,118 @@
+##### five-task benchmark
+noisy_15:
+  mode: LQGT
+  dataroot_GT: ./datasets/test/denoising_testsets/CBSD68
+  dataroot_LQ: ./datasets/test/denoising_testsets/CBSD68_15
+noisy_25:
+  mode: LQGT
+  dataroot_GT: ./datasets/test/denoising_testsets/CBSD68
+  dataroot_LQ: ./datasets/test/denoising_testsets/CBSD68_25
+noisy_50:
+  mode: LQGT
+  dataroot_GT: ./datasets/test/denoising_testsets/CBSD68
+  dataroot_LQ: ./datasets/test/denoising_testsets/CBSD68_50
+noisy_60:
+  mode: LQGT
+  dataroot_GT: ./datasets/test/denoising_testsets/CBSD68
+  dataroot_LQ: ./datasets/test/denoising_testsets/CBSD68_60
+noisy_75:
+  mode: LQGT
+  dataroot_GT: ./datasets/test/denoising_testsets/CBSD68
+  dataroot_LQ: ./datasets/test/denoising_testsets/CBSD68_75
+rainy_L:
+  mode: LQGT
+  dataroot_GT: ./datasets/test/Rain100L/target
+  dataroot_LQ: ./datasets/test/Rain100L/input
+rainy_H:
+  mode: LQGT
+  dataroot_GT: ./datasets/test/Rain100H/target
+  dataroot_LQ: ./datasets/test/Rain100H/input
+hazy:
+  mode: LQGT
+  # SOTS-Outdoor, lossless PNG GT (550x413). GT (492) and LQ (500) counts differ
+  # (8 scenes have 2 hazy versions); LQGTDataset aligns them by filename prefix.
+  dataroot_GT: ./datasets/test/SOTS_outdoor/GT
+  dataroot_LQ: ./datasets/test/SOTS_outdoor/IN
+  # old lossy JPEG copy (548x412), kept for reference:
+  # dataroot_GT: ./datasets/test/SOTS/GT
+  # dataroot_LQ: ./datasets/test/SOTS/IN
+low-light:
+  mode: LQGT
+  dataroot_GT: ./datasets/test/LOL/high
+  dataroot_LQ: ./datasets/test/LOL/low
+motion-blurry:
+  mode: LQGT
+  dataroot_GT: ./datasets/test/GoPro/target
+  dataroot_LQ: ./datasets/test/GoPro/input
+
+##### CDD11 benchmark
+cdd11_haze:
+  name: haze
+  mode: LQGT
+  dataroot_LQ: ./datasets/test/cdd11/haze
+  dataroot_GT: ./datasets/test/cdd11/clear
+cdd11_low:
+  name: low
+  mode: LQGT
+  dataroot_LQ: ./datasets/test/cdd11/low
+  dataroot_GT: ./datasets/test/cdd11/clear
+cdd11_rain:
+  name: rain
+  mode: LQGT
+  dataroot_LQ: ./datasets/test/cdd11/rain
+  dataroot_GT: ./datasets/test/cdd11/clear
+cdd11_snow:
+  name: snow
+  mode: LQGT
+  dataroot_LQ: ./datasets/test/cdd11/snow
+  dataroot_GT: ./datasets/test/cdd11/clear
+cdd11_haze_rain:
+  name: haze_rain
+  mode: LQGT
+  dataroot_LQ: ./datasets/test/cdd11/haze_rain
+  dataroot_GT: ./datasets/test/cdd11/clear
+cdd11_haze_snow:
+  name: haze_snow
+  mode: LQ
+  # dataroot_LQ: ./datasets/test/cdd11/haze_snow
+  dataroot_LQ: ./results/universal-ir-cdd11_260311-222124/step1_remove_haze
+  # dataroot_GT: ./datasets/test/cdd11/clear
+  # dataset_skip: 20
+cdd11_low_haze:
+  name: low_haze
+  mode: LQGT
+  dataroot_LQ: ./datasets/test/cdd11/low_haze
+  dataroot_GT: ./datasets/test/cdd11/clear
+cdd11_low_rain:
+  name: low_rain
+  mode: LQ
+  # dataroot_LQ: ./datasets/test/cdd11/low_rain
+  dataroot_LQ: ./results/universal-ir-cdd11_260311-220637/step1_remove_rain
+  # dataroot_GT: ./datasets/test/cdd11/clear
+  # dataset_skip: 15
+
+cdd11_low_snow:
+  name: low_snow
+  mode: LQ
+  # dataroot_LQ: ./datasets/test/cdd11/low_snow
+  dataroot_LQ: ./results/universal-ir-cdd11_260311-223316/step1_remove_snow
+  # dataroot_GT: ./datasets/test/cdd11/clear
+  # dataset_skip: 25
+
+cdd11_low_haze_rain:
+  name: low_haze_rain
+  mode: LQ
+  # dataroot_LQ: ./datasets/test/cdd11/low_haze_rain
+  # dataroot_LQ: ./results/universal-ir-cdd11_260311-202239/step1_remove_haze
+  dataroot_LQ: ./results/universal-ir-cdd11_260311-203430/step2_remove_rain
+
+cdd11_low_haze_snow:
+  name: low_haze_snow
+  mode: LQ
+  # dataroot_LQ: ./datasets/test/cdd11/low_haze_snow
+  # dataroot_LQ: ./results/universal-ir-cdd11_260312-003945/step1_remove_snow
+  dataroot_LQ: ./results/universal-ir-cdd11_260312-010755/step2_remove_haze
+  # dataroot_LQ: ./results/universal-ir-cdd11_260311-215117/step1_remove_haze
+  # dataroot_LQ: ./results/universal-ir-cdd11_260311-215632/step2_remove_snow
+  # dataroot_GT: ./datasets/test/cdd11/clear
+  # dataset_skip: 30

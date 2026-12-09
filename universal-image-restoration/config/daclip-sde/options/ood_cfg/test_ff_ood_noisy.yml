@@ -1,0 +1,62 @@
+# FS-anchor (feed-forward) config for the OOD noisy eval.
+# Used as reg_restorer_opt by test_fs_ood_noisy.yml. Trained on noisy_15/25/50,
+# so its deg_list includes noisy_50 -> ood_mapping (noisy_60/75 -> noisy_50) works
+# and no --remove_deg flag is needed.
+name: feedforward-ir-ood-noisy
+suffix: ~  # add suffix to saved images
+model: feedforward
+dc_model: ~
+
+##### Diffusion/FF both trained on the noise range noisy_15/25/50
+distortion: &deg_list [noisy_15,noisy_25,noisy_50]
+
+gpu_ids: [0]
+crop_border: 0
+use_tiling: false
+tiling:
+  max_num_of_pixels: 300000
+  tile_size: 512
+
+sde:
+  max_sigma: 50
+  T: 100
+  schedule: cosine # linear, cosine
+  eps: 0.005
+  sampling_mode: posterior # ode, sde or posterior
+
+degradation:
+  # for denoising
+  sigma: 25
+  noise_type: G # Gaussian noise: G
+
+datasets: ["noisy_60", "noisy_75"]
+
+#### network structures
+network_G:
+  which_model_G: UNetDeg
+  amp_dtype: float32     #  [float16, bfloat16, float32]
+  setting:
+    in_nc: 3
+    out_nc: 3
+    nf: 64
+    ch_mult: [1, 2, 4, 4]
+    use_film_block:
+      enc: true
+      mid: false
+      dec: false
+    use_moe:
+      enc: false
+      mid: false
+      dec: false
+    spatial_transformer_layer: [3]    # [0, 1, 2, 3]
+    deg_types: *deg_list
+    transformer_depth: 1
+    in_ch_scale: 1
+    attn: true
+
+#### path
+path:
+  root: ./
+  # OOD feed-forward trained on noisy_15/25/50 (test_ff.yml line 85)
+  pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260225-143829/models/1000_G.pth
+  strict_load: true

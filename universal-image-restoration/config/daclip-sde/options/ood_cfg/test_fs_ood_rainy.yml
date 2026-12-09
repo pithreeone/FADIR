@@ -1,0 +1,70 @@
+# OOD deraining eval: Rain100L (rainy_L) with a model trained on heavy rain
+# (rainy_H) -> distribution shift = OOD. Diffusion G + FS anchor both rainy_H.
+# Run with:
+#
+#   python test_fs.py --opt=options/ood_cfg/test_fs_ood_rainy.yml
+#
+# No --remove_deg needed: both nets know rainy_H, so ood_mapping sends the
+# dataset name rainy_L -> rainy_H.
+# Setting: S.S. (eta_constant=1.0) + FS-anchor DC correction (dc_weight=0.05, rho).
+# Run from config/daclip-sde/ (relative paths below resolve against that CWD).
+name: universal-ir-ood-rainy
+suffix: ~  # add suffix to saved images
+model: denoising_fs
+dc_model: ~
+# dc_model: DegradationClassifierResnet
+reg_restorer_opt: options/ood_cfg/test_ff_ood_rainy.yml
+##### Diffusion G was trained on heavy rain (rainy_H)
+distortion: &deg_list [rainy_H]
+gpu_ids: [0]
+use_tiling: false
+
+sde:
+  max_sigma: 50
+  T: 100
+  schedule: cosine # linear, cosine
+  eps: 0.005
+  sampling_mode: posterior # ode, sde or posterior
+  sampling_noise_scheduler: constant # hard_cutoff, linear, cosine, sigmoid, constant
+  k: 0.8                 # [0, 1.0]
+  gamma: 0.5
+  sigmoid_steepness: 10
+  eta_constant: 0.0      # D.S. (deterministic sampling)
+  dc_weight: 0.2         # FS-anchor data-consistency correction (rho)
+
+degradation:
+  # for denoising
+  sigma: 25
+  noise_type: G # Gaussian noise: G
+
+  # for super-resolution
+  scale: 4
+
+##### OOD deraining (train rainy_H, test rainy_L)
+datasets: ["rainy_L"]
+
+#### network structures
+network_G:
+  which_model_G: ConditionalUNet2d
+  amp_dtype: bfloat16     #  [float16, bfloat16, float32]
+  setting:
+    in_nc: 3
+    out_nc: 3
+    nf: 64
+    ch_mult: [1, 2, 4, 8]
+    spatial_transformer_layer: [3]
+    context_dim: 512
+    use_degra_context: true
+    use_image_context: true
+    deg_types: *deg_list
+    daclip_deg_emb: false
+
+    use_first_stage: true
+    context_emb_shape: 1d2d_parallel     # ['1d', '2d', '1d2d', '1d2d_parallel']
+#### path
+path:
+  root: ./
+  pretrain_model_DC: ./experiments/daclip-sde/classifier_260214-113539/models/64000_DC.pth
+  # OOD: diffusion model trained on rainy_H (test_fs.yml line 82)
+  pretrain_model_G: ./experiments/daclip-sde/universal-ir_260223-141324/models/160000_G.pth
+  strict_load: true

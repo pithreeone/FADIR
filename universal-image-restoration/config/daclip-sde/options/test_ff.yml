@@ -1,0 +1,87 @@
+name: feedforward-ir
+suffix: ~  # add suffix to saved images
+model: feedforward
+# dc_model: DegradationClassifierResnet
+dc_model: ~
+
+##### 5-task benchmark
+distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
+
+##### 3-task benchmark
+# distortion: &deg_list [hazy,rainy_L,noisy_15,noisy_25,noisy_50]
+
+##### Task-specific
+# distortion: &deg_list [rainy_H]
+# distortion: &deg_list [noisy_15,noisy_25,noisy_50]
+
+gpu_ids: [0]
+crop_border: 0
+use_tiling: false
+tiling:
+  max_num_of_pixels: 300000
+  tile_size: 512
+
+sde:
+  max_sigma: 50
+  T: 100
+  schedule: cosine # linear, cosine
+  eps: 0.005
+  sampling_mode: posterior # ode, sde or posterior
+  
+degradation:
+  # for denoising
+  sigma: 25
+  noise_type: G # Gaussian noise: G
+
+  # # for super-resolution
+  # scale: 4
+
+##### 5-task
+# datasets: ["motion-blurry"]
+datasets: ["noisy_25", "rainy_L", "hazy", "low-light", "motion-blurry"]
+# datasets: ["rainy_L"]
+# datasets: ["noisy_60", "noisy_75"]
+##### 3-task
+# datasets:  ["noisy_15", "noisy_25", "noisy_50", "rainy_L", "hazy"]
+
+#### network structures
+network_G:
+  which_model_G: UNetDeg
+  amp_dtype: float32     #  [float16, bfloat16, float32]
+  setting:
+    in_nc: 3
+    out_nc: 3
+    nf: 64
+    ch_mult: [1, 2, 4, 4]
+    use_film_block:
+      enc: true
+      mid: false
+      dec: false
+    use_moe:
+      enc: false
+      mid: false
+      dec: false
+    spatial_transformer_layer: [3]    # [0, 1, 2, 3]
+    deg_types: *deg_list
+    transformer_depth: 1
+    in_ch_scale: 1
+    attn: true
+
+#### path
+path:
+  root: ./
+  # pretrain_model_DC: ./experiments/daclip-sde/classifier_260214-113539/models/64000_DC.pth
+  ##### 3-task
+  # pretrain_model_G: ./experiments/daclip-sde/largebatch/encoder_3_3task/models/1200000_G.pth
+  
+  ##### 5-task
+  # pretrain_model_G: ./experiments/daclip-sde/largebatch/spatial_3_all/models/1000000_G.pth                # DA-FiLM (All, TB:None) (largebatch)
+  # pretrain_model_G: ./experiments/daclip-sde/largebatch/encoder_no/models/1300000_G.pth                   # DA-FiLM (Enc, TB:None) (largebatch)
+  pretrain_model_G: ./experiments/daclip-sde/largebatch/encoder_spatial_3/models/1400000_G.pth            # DA-FiLM (Enc, TB:3) (largebatch)
+  # pretrain_model_G: ./experiments/daclip-sde/largebatch/encoder_23/models/800000_G.pth                    # DA-FiLM (Enc, TB:23) (largebatch)
+  # pretrain_model_G: ./experiments/daclip-sde/largebatch/decoder_3/models/1400000_G.pth                    # DA-FiLM (Dec, TB:3) (largebatch)  
+  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260220-140624/models/360000_G.pth
+  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260222-013317/models/840000_G.pth      # OOD: Train: rainyH
+  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260225-143829/models/1000_G.pth        # OOD: Train: noisy15/25/50
+
+  strict_load: true

@@ -1,0 +1,61 @@
+name: universal-ir-cdd11
+suffix: ~  # add suffix to saved images
+model: denoising_fs
+dc_model: ~
+# dc_model: DegradationClassifierResnet
+
+##### Specify the degradation types used during the training phase
+distortion: &deg_list [haze, low, rain, snow]
+reg_restorer_opt: options/cdd11/ff_cdd11.yaml
+gpu_ids: [3]
+use_tiling: false
+
+sde:
+  max_sigma: 50
+  T: 100
+  schedule: cosine # linear, cosine
+  eps: 0.005
+  sampling_mode: posterior # ode, sde or posterior
+  sampling_noise_scheduler: constant # hard_cutoff, linear, cosine, sigmoid, constant
+  k: 0.8                 # [0, 1.0]
+  gamma: 0.5
+  sigmoid_steepness: 10
+  eta_constant: 0.0      # []
+  
+degradation:
+  # for denoising
+  sigma: 25
+  noise_type: G # Gaussian noise: G
+
+  # for super-resolution
+  scale: 4
+
+##### 5-task
+datasets: ["cdd11_haze", "cdd11_low", "cdd11_rain", "cdd11_snow"]
+# datasets: ["cdd11_low_haze_snow"]
+
+#### network structures
+network_G:
+  which_model_G: ConditionalUNet2d
+  setting:
+    in_nc: 3
+    out_nc: 3
+    nf: 64
+    ch_mult: [1, 2, 4, 8]
+    spatial_transformer_layer: [3]
+    context_dim: 512
+    use_degra_context: true
+    use_image_context: true
+    deg_types: *deg_list
+    daclip_deg_emb: false
+    
+    use_first_stage: true
+    context_emb_shape: 1d2d_parallel     # ['1d', '2d', '1d2d', '1d2d_parallel']
+#### path
+path:
+  root: ../../../../Warehouse/Diffusion-IR/daclip/
+  # pretrain_model_DC: ./experiments/daclip-sde/classifier_260214-113539/models/64000_DC.pth
+  # pretrain_model_G: ./experiments/daclip-sde/universal-ir-cdd11_260311-013651/models/280000_G.pth    # track: 1
+  pretrain_model_G: ./experiments/daclip-sde/universal-ir-cdd11_260312-122240/models/20000_G.pth    # track: 2
+
+  strict_load: true

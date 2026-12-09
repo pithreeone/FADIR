@@ -1,0 +1,69 @@
+#### general settings
+name: classifier
+use_tb_logger: true
+model: DegradationClassifier
+distortion: 
+  train: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy]
+  val: [motion-blurry,hazy,low-light,noisy_25,rainy]
+  # val: [hazy,rainy]
+gpu_ids: [1]
+
+degradation: # for some synthetic dataset that only have GTs
+  # for denoising
+  sigma: 25
+  noise_type: G # Gaussian noise: G
+
+  # for super-resolution
+  scale: 4
+  
+#### datasets
+datasets:
+  train:
+    name: Train_Dataset
+    mode: MD
+    dataroot: ../../../../Warehouse/Diffusion-IR/datasets/train
+
+    use_shuffle: true
+    n_workers: 8  # per GPU
+    batch_size: 128
+    patch_size: 320
+    use_flip: true
+    use_rot: true
+    color: RGB
+
+  val:
+    name: Val_Dataset
+    mode: MD
+    # n_sample: 100
+    dataroot: ../../../../Warehouse/Diffusion-IR/datasets/daclip-val
+    normalize_01: false
+
+#### path
+path:
+  root: ../../../../Warehouse/Diffusion-IR/daclip/
+  strict_load: true
+  resume_state: ~
+  # pretrain_model_path: ~
+  # pretrain_model_path: ./experiments/daclip-sde/classifier_260212-003534/models/epoch_19.pth
+  # pretrain_model_path: ./experiments/daclip-sde/classifier_260214-113447/models/16000_DC.pth
+
+#### training settings: learning rate scheme, loss
+train:
+  optimizer: AdamW # Adam, AdamW, Lion
+  lr: !!float 1e-5 # 2e-4
+  beta1: 0.9
+  beta2: 0.999
+  niter: 100000
+  eta_min: !!float 1e-6
+
+  # criterion
+  is_weighted: False
+  loss_type: l1
+
+  manual_seed: 0
+  val_freq: !!float 2e3
+
+#### logger
+logger:
+  print_freq: 200
+  save_checkpoint_freq: !!float 2e3

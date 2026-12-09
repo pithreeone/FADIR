@@ -1,0 +1,147 @@
+#### general settings
+name: feedforward-ir
+use_tb_logger: true
+model: feedforward
+distortion: 
+  ##### 5-task benchmark
+  # train: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
+  # val: [motion-blurry,hazy,low-light,noisy_25,rainy_L]
+
+  ##### 3-task benchmark
+  # train: &deg_list [hazy,rainy_L,noisy_15,noisy_25,noisy_50]
+  # val: [hazy,rainy_L,noisy_15,noisy_25,noisy_50]
+
+  ##### Task-specific
+  # train: &deg_list [rainy_H]
+  # val: [rainy_L]
+
+  ##### Out-of-Distribution
+  # train: &deg_list [rainy_H]
+  # val: [rainy_L]
+  train: &deg_list [noisy_15,noisy_25,noisy_50]
+  val: [noisy_60,noisy_75]
+
+gpu_ids: [0]
+dataset_ratio: 10
+find_unused_parameters: false
+crop_border: 0
+
+sde:
+  max_sigma: 50
+  T: 100
+  schedule: cosine # linear, cosine
+  eps: 0.005
+
+degradation: # for some synthetic dataset that only have GTs
+  # for denoising
+  sigma: 25
+  noise_type: G # Gaussian noise: G
+
+  # for super-resolution
+  scale: 4
+  
+#### datasets
+datasets:
+  train:
+    name: Train_Dataset
+    mode: MD
+    dataroot: ../../../../Warehouse/Diffusion-IR/datasets/train
+
+    use_shuffle: true
+    n_workers: 8  # per GPU
+    batch_size: 16
+    patch_size: 256
+    use_flip: true
+    use_rot: true
+    color: RGB
+    normalize_01: false
+  val:
+    name: Val_Dataset
+    mode: MD
+    n_sample: 100
+    dataroot: ../../../../Warehouse/Diffusion-IR/datasets/daclip-val
+    normalize_01: false
+
+#### network structures
+network_G:
+  which_model_G: UNetDeg
+  amp_dtype: bfloat16     #  [float16, bfloat16, float32]
+  setting:
+    in_nc: 3
+    out_nc: 3
+    nf: 64
+    ch_mult: [1, 2, 4, 4]
+    use_film_block:
+      enc: true
+      mid: false
+      dec: false
+    use_moe:
+      enc: false
+      mid: false
+      dec: false
+    spatial_transformer_layer: [3]    # [0, 1, 2, 3]
+    deg_types: *deg_list
+    transformer_depth: 1
+    in_ch_scale: 1
+    attn: true
+
+#### path
+path:
+  root: ../../../../Warehouse/Diffusion-IR/daclip/
+  pretrain_model_G: ~
+  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260104-104038/models/720000_G.pth
+  # pretrain_model_G: ./experiments/daclip-sde/largebatch/feedforward-ir_260106-174512/models/1080000_G.pth  # large batch (deg-emb)
+  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260121-003349/models/600000_G.pth
+  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260131-122059/models/1200000_G.pth     # Hard-Attn-MoE
+  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260206-155502/models/760000_G.pth
+  # pretrain_model_G: ./experiments/daclip-sde/feedforward-ir_260215-105159/models/920000_G.pth
+  # pretrain_model_G: ./experiments/daclip-sde/largebatch/encoder_spatial_3/models/800000_G.pth
+
+  strict_load: true
+  resume_state: ~
+
+#### training settings: learning rate scheme, loss
+train:
+  optimizer: Adam # Adam, AdamW, Lion
+  lr_G: !!float 1e-4
+  lr_scheme: TrueCosineAnnealingLR # MultiStepLR
+  beta1: 0.5
+  beta2: 0.9
+  lr_max_niter: 5000
+  niter: 5000
+  warmup_iter: -1  # no warm up
+  lr_steps: [200000, 400000, 600000]
+  lr_gamma: 0.5
+  eta_min: !!float 1e-5
+  val_use_tiling: false
+  tiling:
+    max_num_of_pixels: 300000   # Max images: (500x600)
+    tile_size: 360
+  ema:
+    beta: 0.9995
+    update_every: 10
+
+  # criterion
+  is_weighted: False
+  loss_type: l1                # l1, l2, smooth_l1
+  beta: 2e-2
+  weight: 1.0
+
+  loss_config:
+    target: models.losses.GeneralLPIPSWithDiscriminator
+    params:
+      perceptual_weight: 0.25
+      disc_start: 20001
+      disc_weight: 0.5
+      learn_logvar: True
+
+      regularization_weights:
+        kl_loss: 1.0
+
+  manual_seed: 0
+  val_freq: !!float 5e2
+
+#### logger
+logger:
+  print_freq: 200
+  save_checkpoint_freq: !!float 5e2

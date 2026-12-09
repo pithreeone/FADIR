@@ -1,0 +1,53 @@
+# Ablation baseline: 1D context embedding, D.S. (eta=0), NO DC (dc_weight=0).
+# Run: python test_fs.py --opt=options/ablation_cfg/test_fs_emb1d_rho0.yml
+name: universal-ir-emb1d-rho0
+suffix: ~
+model: denoising_fs
+dc_model: ~
+reg_restorer_opt: options/test_ff.yml
+distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
+gpu_ids: [0]
+use_tiling: false
+
+sde:
+  max_sigma: 50
+  T: 100
+  schedule: cosine
+  eps: 0.005
+  sampling_mode: posterior
+  sampling_noise_scheduler: constant
+  k: 0.8
+  gamma: 0.5
+  sigmoid_steepness: 10
+  eta_constant: 0.0      # D.S.
+  dc_weight: 0.0         # rho = 0 (baseline, no DC)
+
+degradation:
+  sigma: 25
+  noise_type: G
+  scale: 4
+
+datasets: ["hazy"]
+
+network_G:
+  which_model_G: ConditionalUNet2d
+  amp_dtype: bfloat16
+  setting:
+    in_nc: 3
+    out_nc: 3
+    nf: 64
+    ch_mult: [1, 2, 4, 8]
+    spatial_transformer_layer: [3]
+    context_dim: 512
+    use_degra_context: true
+    use_image_context: true
+    deg_types: *deg_list
+    daclip_deg_emb: false
+    use_first_stage: true
+    context_emb_shape: 1d                # 1D embedding
+path:
+  root: ./
+  pretrain_model_DC: ./experiments/daclip-sde/classifier_260214-113539/models/64000_DC.pth
+  # 1D Embedding (test_fs.yml line 73)
+  pretrain_model_G: ./experiments/daclip-sde/universal-ir_260222-221220/models/720000_G.pth
+  strict_load: true
