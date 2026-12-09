@@ -23,7 +23,10 @@ tasks (dehazing, deraining, denoising, deblurring, low-light), FADIR reaches an
 average **PSNR 31.12 dB / SSIM 0.924** under deterministic sampling and **LPIPS
 0.059** under stochastic sampling.
 
-![FADIR results on the five tasks](assets/fig_tasks.png)
+![Comparison with DFPIR and DA-RCOT on the five tasks](assets/fig_compare.png)
+
+*Selected crops from the test sets. D.S. and S.S. are the same trained model
+sampled with γ = 0 and γ = 1.*
 
 ## Repository structure
 
