@@ -23,6 +23,8 @@ tasks (dehazing, deraining, denoising, deblurring, low-light), FADIR reaches an
 average **PSNR 31.12 dB / SSIM 0.924** under deterministic sampling and **LPIPS
 0.059** under stochastic sampling.
 
+![FADIR results on the five tasks](assets/fig_tasks.png)
+
 ## Repository structure
 
 - `test.py` — **main evaluation** of the full FADIR pipeline (regression restorer + diffusion)
@@ -164,6 +166,11 @@ scale γ (`gamma`) and the trajectory-anchoring strength ρ (`rho`):
 |-------------------------------|:-------:|:------:|----------------------|
 | Deterministic sampling (D.S.) | `0.0`   | `0.2`  | fidelity (PSNR/SSIM) |
 | Stochastic sampling (S.S.)    | `1.0`   | `0.05` | perception (LPIPS)   |
+
+The same trained model gives both outputs. D.S. stays closest to the ground truth
+in PSNR, while S.S. restores finer texture such as skin, writing, and fabric:
+
+![Deterministic vs. stochastic sampling](assets/fig_sampling.png)
 
 Expected results (PSNR / SSIM / LPIPS):
 
