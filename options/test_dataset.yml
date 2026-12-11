@@ -1,16 +1,10 @@
 ##### Five-task benchmark (paths relative to the repository root)
-noisy_15:
-  mode: LQGT
-  dataroot_GT: ./datasets/test/denoising_testsets/CBSD68
-  dataroot_LQ: ./datasets/test/denoising_testsets/CBSD68_15
+# The key is the test set's name and the degradation type the model is conditioned on.
+# Use `mode: LQ` with only `dataroot_LQ` to restore images without ground truth.
 noisy_25:
   mode: LQGT
   dataroot_GT: ./datasets/test/denoising_testsets/CBSD68
   dataroot_LQ: ./datasets/test/denoising_testsets/CBSD68_25
-noisy_50:
-  mode: LQGT
-  dataroot_GT: ./datasets/test/denoising_testsets/CBSD68
-  dataroot_LQ: ./datasets/test/denoising_testsets/CBSD68_50
 rainy_L:
   mode: LQGT
   dataroot_GT: ./datasets/test/Rain100L/target

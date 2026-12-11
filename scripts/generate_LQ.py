@@ -14,12 +14,7 @@ import numpy as np
 # import data/ from the repository root
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data.noise import add_gaussian_noise
-
-IMG_EXTENSIONS = ['.jpg', '.JPG', '.jpeg', '.JPEG', '.png', '.PNG', '.ppm', '.PPM', '.bmp', '.BMP', 'tif']
-
-
-def is_image_file(filename):
-    return any(filename.endswith(extension) for extension in IMG_EXTENSIONS)
+from data.util import is_image_file
 
 
 def generate_LQ(input_dir, output_dir, sigma):
@@ -28,6 +23,7 @@ def generate_LQ(input_dir, output_dir, sigma):
     for i, filename in enumerate(filenames):
         print("No.{} -- Processing {}".format(i, filename))
         image = cv2.imread(os.path.join(input_dir, filename)) / 255.
+        # astype truncates rather than rounds; kept so the released noisy test set is reproduced exactly
         image_LQ = (add_gaussian_noise(image, sigma=sigma) * 255).astype(np.uint8)
         cv2.imwrite(os.path.join(output_dir, filename), image_LQ)
     print("Finished: {} images".format(len(filenames)))

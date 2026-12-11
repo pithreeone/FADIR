@@ -8,7 +8,6 @@ import torch.utils.data
 def create_dataloader(dataset, dataset_opt, opt=None, sampler=None):
     phase = dataset_opt["phase"]
     if phase == "train":
-        num_crops = dataset_opt.get("num_crops", 1)
         if opt["dist"]:
             world_size = torch.distributed.get_world_size()
             num_workers = dataset_opt["n_workers"]
@@ -19,10 +18,6 @@ def create_dataloader(dataset, dataset_opt, opt=None, sampler=None):
             num_workers = dataset_opt["n_workers"] * len(opt["gpu_ids"])
             batch_size = dataset_opt["batch_size"]
             shuffle = True
-
-        if num_crops > 1:
-            assert batch_size % num_crops == 0, f"Batch size per GPU ({batch_size}) must be divisible by num_crops ({num_crops})"
-            batch_size = batch_size // num_crops
 
         return torch.utils.data.DataLoader(
             dataset,
@@ -41,13 +36,13 @@ def create_dataloader(dataset, dataset_opt, opt=None, sampler=None):
 
 def create_dataset(dataset_opt, split='train'):
     mode = dataset_opt["mode"]
-    if mode == "LQ":  # Predictor
+    if mode == "LQ":
         from data.LQ_dataset import LQDataset as D
         dataset = D(dataset_opt, split=split)
-    elif mode == "LQGT":  # SFTMD
+    elif mode == "LQGT":
         from data.LQGT_dataset import LQGTDataset as D
         dataset = D(dataset_opt, split=split)
-    elif mode == "MD":  # Corrector
+    elif mode == "MD":
         from data.MD_dataset import MDDataset as D
         dataset = D(dataset_opt, split=split)
     else:

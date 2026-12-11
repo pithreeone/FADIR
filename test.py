@@ -1,34 +1,33 @@
 import argparse
 import logging
 import os.path
-import sys
-import time
 from collections import OrderedDict
-from tqdm import tqdm
-import torchvision.utils as tvutils
-import yaml
+
+import lpips
 import numpy as np
 import torch
-import lpips
+import yaml
+from tqdm import tqdm
 
 import options as option
-from models import create_model
 import utils as util
 from data import create_dataloader, create_dataset
-from data.util import bgr2ycbcr
+from models import create_model
+
+# images with more pixels than this are restored as four quadrants when `use_tiling` is on
+MAX_NUM_OF_PIXELS = 300000
 
 #### options
 parser = argparse.ArgumentParser()
-parser.add_argument("--opt", type=str, required=True, help="Path to options YMAL file.")
-parser.add_argument("--dataset_path", type=str, default='options/test_dataset.yml', help="Path to dataset YMAL file.")
-parser.add_argument("--remove_deg", type=str, default=None, help="Remove degradation type.")
+parser.add_argument("--opt", type=str, required=True, help="Path to the options YAML file.")
+parser.add_argument("--dataset_path", type=str, default='options/test_dataset.yml', help="Path to the dataset YAML file.")
+parser.add_argument("--deg_type", type=str, default=None,
+                    help="Degradation type to condition on (default: the test set's name).")
 args = parser.parse_args()
 opt = option.parse(args.opt, is_train=False)
 opt = option.dict_to_nonedict(opt)
 opt_restorer = option.simple_parse(opt['restorer_opt'])
 opt_restorer["gpu_ids"] = opt["gpu_ids"]
-
-opt = option.dict_to_nonedict(opt)
 
 if opt.get("manual_seed") is not None:
     seed = int(opt["manual_seed"])
@@ -38,7 +37,6 @@ if opt.get("manual_seed") is not None:
 
 with open(args.dataset_path, 'r') as f:
     dataset_path = yaml.safe_load(f)
-    print(dataset_path)
 
 #### mkdir and logger
 util.mkdirs(
@@ -50,9 +48,6 @@ util.mkdirs(
         and "resume" not in key
     )
 )
-
-# os.system("rm ./result")
-# os.symlink(os.path.join(opt["path"]["results_root"], ".."), "./result")
 
 util.setup_logger(
     "base",
@@ -67,7 +62,8 @@ logger.info(option.dict2str(opt))
 
 #### Create test dataset and dataloader
 test_loaders = []
-for dataset_name in opt["datasets"]:
+# the test sets listed in the config that the dataset file defines
+for dataset_name in [name for name in opt["datasets"] if name in dataset_path]:
     dataset_opt = dataset_path[dataset_name]
     dataset_opt['name'] = dataset_opt.get('name', dataset_name)
     dataset_opt['phase'] = 'test'
@@ -85,142 +81,84 @@ for dataset_name in opt["datasets"]:
 # load pretrained model by default
 model = create_model(opt, opt_restorer=opt_restorer)
 device = model.device
-deg_list = opt['distortion']
 
 sde = util.IRSDE(**opt["sde"], device=device)
 sde.set_model(model.model)
 lpips_fn = lpips.LPIPS(net='alex').to(device)
 
-scale = opt['degradation']['scale']
-sampling_mode = opt["sde"]["sampling_mode"]
-
-restorer_time = []
-diffusion_time = []
 for test_loader in test_loaders:
-    test_set_name = test_loader.dataset.opt["name"]  # path opt['']
+    test_set_name = test_loader.dataset.opt["name"]
     logger.info("\nTesting [{:s}]...".format(test_set_name))
-    test_start_time = time.time()
     dataset_dir = os.path.join(opt["path"]["results_root"], test_set_name)
-
     util.mkdir(dataset_dir)
 
     test_results = OrderedDict()
     test_results["psnr"] = []
     test_results["ssim"] = []
     test_results["lpips"] = []
-    test_times = []
     for i, test_data in enumerate(tqdm(test_loader, desc=test_set_name, dynamic_ncols=True)):
-        # if i >= 20:
-        #     break
-        if opt.get("max_test_images") and i >= opt["max_test_images"]:
-            break
-        single_img_psnr = []
-        single_img_ssim = []
-        need_GT = False if test_loader.dataset.opt.get("dataroot_GT", None) is None else True
+        need_GT = test_loader.dataset.opt.get("dataroot_GT", None) is not None
         img_path = test_data["GT_path"][0] if need_GT else test_data["LQ_path"][0]
         img_name = os.path.splitext(os.path.basename(img_path))[0]
 
         #### input dataset_LQ
         LQ, GT = test_data["LQ"], test_data.get("GT", None)
-        deg_type = [test_set_name]
+        deg_type = [args.deg_type or test_set_name]
 
+        # crop to a multiple of the network stride (32 when tiling, so each quadrant is a multiple of 16)
         h, w = LQ.shape[2], LQ.shape[3]
-        new_h = h - (h % 16)
-        new_w = w - (w % 16)
-
-        deg_type = [test_set_name] if args.remove_deg is None else [args.remove_deg]
-        
-        use_tiling = opt['use_tiling']
-        max_num_of_pixels = 300000
-        if h*w > max_num_of_pixels and use_tiling:
-            new_h = h - (h % 32)
-            new_w = w - (w % 32)
-        else:
-            new_h = h - (h % 16)
-            new_w = w - (w % 16)
-
+        use_tiling = opt['use_tiling'] and h * w > MAX_NUM_OF_PIXELS
+        stride = 32 if use_tiling else 16
+        new_h, new_w = h - (h % stride), w - (w % stride)
         LQ = LQ[:, :, :new_h, :new_w]
         if need_GT:
             GT = GT[:, :, :new_h, :new_w]
-        # torch.cuda.reset_peak_memory_stats()
 
-        if h*w > max_num_of_pixels and use_tiling:
+        if use_tiling:
             h_half, w_half = new_h // 2, new_w // 2
-            LQ_quads = [
-                LQ[:, :, :h_half, :w_half],   # top-left
-                LQ[:, :, :h_half, w_half:],   # top-right
-                LQ[:, :, h_half:, :w_half],   # bottom-left
-                LQ[:, :, h_half:, w_half:]    # bottom-right
-            ]
-            GT_quads = [
-                GT[:, :, :h_half, :w_half],
-                GT[:, :, :h_half, w_half:],
-                GT[:, :, h_half:, :w_half],
-                GT[:, :, h_half:, w_half:]
+            quads = [
+                (slice(None, h_half), slice(None, w_half)),  # top-left
+                (slice(None, h_half), slice(w_half, None)),  # top-right
+                (slice(h_half, None), slice(None, w_half)),  # bottom-left
+                (slice(h_half, None), slice(w_half, None)),  # bottom-right
             ]
             outputs = []
             reg_preds = []
-
-            for LQ_q, GT_q in zip(LQ_quads, GT_quads):
+            for hs, ws in quads:
+                LQ_q = LQ[:, :, hs, ws]
+                GT_q = GT[:, :, hs, ws] if need_GT else None
                 noisy_state = sde.noise_state(LQ_q)
-                # valid Predictor
                 model.feed_data(noisy_state, LQ_q, GT_q, deg_type=deg_type)
-                # model.feed_data(noisy_state, LQ, GT) # xt, mu, x0
                 model.test(sde)
                 visuals = model.get_current_visuals(need_GT)
-
-                output = util.tensor2img(visuals["Output"].squeeze())  # uint8  (H, W, C)
-                outputs.append(output)
+                outputs.append(util.tensor2img(visuals["Output"].squeeze()))  # uint8 (H, W, C), BGR
                 reg_preds.append(util.tensor2img(visuals["reg_pred"].squeeze()))
-            top = np.concatenate([outputs[0], outputs[1]], axis=1)      # concatenate width
-            bottom = np.concatenate([outputs[2], outputs[3]], axis=1)   # concatenate width
-            output = np.concatenate([top, bottom], axis=0)          # concatenate height
-            output = torch.tensor(output, dtype=torch.float32).permute(2, 0, 1)
-            output = output[[2, 1, 0], :, :] / 255
-            
-            top_restorer = np.concatenate([reg_preds[0], reg_preds[1]], axis=1)      # concatenate width
-            bottom_restorer = np.concatenate([reg_preds[2], reg_preds[3]], axis=1)   # concatenate width
-            restorer_img = np.concatenate([top_restorer, bottom_restorer], axis=0)          # concatenate height
 
-            output_img = util.tensor2img(output.detach().squeeze())
-            LQ_       = util.tensor2img(LQ.detach().clone().squeeze())
-            GT_       = util.tensor2img(GT.detach().clone().squeeze())
-            restorer_ = util.tensor2img(torch.tensor(restorer_img).squeeze())
+            output_img = np.concatenate([np.concatenate(outputs[:2], axis=1), np.concatenate(outputs[2:], axis=1)], axis=0)
+            restorer_ = np.concatenate([np.concatenate(reg_preds[:2], axis=1), np.concatenate(reg_preds[2:], axis=1)], axis=0)
+            output = torch.tensor(output_img, dtype=torch.float32).permute(2, 0, 1)[[2, 1, 0], :, :] / 255  # RGB
+            LQ_ = util.tensor2img(LQ.squeeze())
+            if need_GT:
+                GT_ = util.tensor2img(GT.squeeze())
         else:
             noisy_state = sde.noise_state(LQ)
-
-            # valid Predictor
             model.feed_data(noisy_state, LQ, GT, deg_type=deg_type)
-            # model.feed_data(noisy_state, LQ, GT) # xt, mu, x0
-            model.test(sde, img_name=img_name)
+            model.test(sde)
             visuals = model.get_current_visuals(need_GT)
             output = visuals["Output"].squeeze()
             output_img = util.tensor2img(output)  # uint8
-            
+
             LQ_ = util.tensor2img(visuals["Input"].squeeze())  # uint8
             restorer_ = util.tensor2img(visuals["reg_pred"].squeeze())
             if need_GT:
                 GT_ = util.tensor2img(visuals["GT"].squeeze())  # uint8
 
-        restorer_time.append(model.time_measure["restorer_time"])
-        diffusion_time.append(model.time_measure["generation_time"])
-
-        if not opt.get("skip_save_img"):
-            suffix = opt["suffix"]
-            if suffix:
-                save_img_path = os.path.join(dataset_dir, img_name + suffix + ".png")
-            else:
-                save_img_path = os.path.join(dataset_dir, img_name + ".png")
-            util.save_img(output_img, save_img_path)
-
-            # remove it if you only want to save output images
-            LQ_img_path = os.path.join(dataset_dir, img_name + "_LQ.png")
-            restorer_img_path = os.path.join(dataset_dir, img_name + "_restorer.png")
-            util.save_img(LQ_, LQ_img_path)
-            util.save_img(restorer_, restorer_img_path)
-            if need_GT:
-                GT_img_path = os.path.join(dataset_dir, img_name + "_HQ.png")
-                util.save_img(GT_, GT_img_path)
+        suffix = opt["suffix"] or ""
+        util.save_img(output_img, os.path.join(dataset_dir, img_name + suffix + ".png"))
+        util.save_img(LQ_, os.path.join(dataset_dir, img_name + "_LQ.png"))
+        util.save_img(restorer_, os.path.join(dataset_dir, img_name + "_restorer.png"))
+        if need_GT:
+            util.save_img(GT_, os.path.join(dataset_dir, img_name + "_HQ.png"))
 
         if need_GT:
             gt_img = GT_ / 255.0
@@ -257,4 +195,3 @@ for test_loader in test_loaders:
         logger.info(
                 "----average LPIPS\t: {:.6f}\n".format(ave_lpips)
             )
-

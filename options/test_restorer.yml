@@ -5,23 +5,10 @@ model: restorer
 distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
 
 gpu_ids: [0]
-crop_border: 0
-use_tiling: false
+use_tiling: false  # restore images larger than max_num_of_pixels tile by tile
 tiling:
   max_num_of_pixels: 300000
   tile_size: 512
-
-sde:
-  max_sigma: 50
-  T: 100
-  schedule: cosine # linear, cosine
-  eps: 0.005
-  sampling_mode: posterior # ode, sde or posterior
-
-degradation:
-  # for denoising
-  sigma: 25
-  noise_type: G # Gaussian noise: G
 
 # test sets, defined in options/test_dataset.yml
 datasets: ["noisy_25", "rainy_L", "hazy", "low-light", "motion-blurry"]
@@ -29,25 +16,19 @@ datasets: ["noisy_25", "rainy_L", "hazy", "low-light", "motion-blurry"]
 #### network structures
 network_G:
   which_model_G: RestorerUNet
-  amp_dtype: float32     #  [float16, bfloat16, float32]
+  amp_dtype: float32     #  [bfloat16, float32]; inside FADIR the restorer runs in the diffusion model's amp_dtype
   setting:
     in_nc: 3
     out_nc: 3
     nf: 64
     ch_mult: [1, 2, 4, 4]
-    use_film_block:
+    use_film_block:  # DA-FiLM in the encoder / middle / decoder blocks
       enc: true
-      mid: false
-      dec: false
-    use_moe:
-      enc: false
       mid: false
       dec: false
     spatial_transformer_layer: [3]
     deg_types: *deg_list
     transformer_depth: 1
-    in_ch_scale: 1
-    attn: true
 
 #### path
 path:

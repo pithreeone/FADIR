@@ -1,11 +1,5 @@
 import os
-import random
-import sys
 
-import cv2
-import lmdb
-import numpy as np
-import torch
 import torch.utils.data as data
 
 import data.util as util
@@ -13,148 +7,31 @@ import data.util as util
 
 class LQGTDataset(data.Dataset):
     """
-    Read LR (Low Quality, here is LR) and GT image pairs.
-    The pair is ensured by 'sorted' function, so please check the name convention.
+    Test pairs of LQ and GT images, matched by file name. An LQ image whose name has no
+    GT counterpart is matched by the prefix before the first '_' (e.g. SOTS:
+    IN/0001_0.8_0.2.jpg -> GT/0001.png, where several hazy images share one GT).
     """
 
-    def __init__(self, opt, split='train'):
+    def __init__(self, opt, split=None):
         super().__init__()
         self.opt = opt
-        opt["data_type"]='img'
-        self.LR_paths, self.GT_paths = None, None
-        self.LR_env, self.GT_env = None, None  # environment for lmdb
-        if opt.get("dataset_skip", None) is None:
-            opt["dataset_skip"] = 0
-        self.skip = opt["dataset_skip"]
+        self.LR_paths = util.get_image_paths(opt["dataroot_LQ"])
+        GT_paths = util.get_image_paths(opt["dataroot_GT"])
 
-        # read image list from lmdb or image files
-        self.LR_paths = util.get_image_paths(
-            opt["data_type"], opt["dataroot_LQ"]
-        )  # LR list
-        self.GT_paths = util.get_image_paths(
-            opt["data_type"], opt["dataroot_GT"]
-        )  # GT list
-
-        assert self.GT_paths, "Error: GT paths are empty."
-        if self.LR_paths and self.GT_paths:
-            if len(self.LR_paths) != len(self.GT_paths):
-                print(f"GT and LR datasets have different number of images - {len(self.GT_paths)}, {len(self.LR_paths)}. Attempting to align...")
-                import os
-                gt_dict = {os.path.basename(p).split('.')[0]: p for p in self.GT_paths}
-                aligned_GT_paths = []
-                aligned_LR_paths = []
-                for lr_path in self.LR_paths:
-                    lr_name = os.path.basename(lr_path)
-                    lr_prefix = lr_name.split('_')[0]
-                    if lr_prefix in gt_dict:
-                        aligned_GT_paths.append(gt_dict[lr_prefix])
-                        aligned_LR_paths.append(lr_path)
-                    else:
-                        lr_prefix2 = lr_name.split('.')[0]
-                        if lr_prefix2 in gt_dict:
-                            aligned_GT_paths.append(gt_dict[lr_prefix2])
-                            aligned_LR_paths.append(lr_path)
-                self.GT_paths = aligned_GT_paths
-                self.LR_paths = aligned_LR_paths
-                print(f"Aligned datasets: {len(self.GT_paths)} image pairs.")
-            else:
-                pass
-        self.random_scale_list = [1]
-
-    def _init_lmdb(self):
-        # https://github.com/chainer/chainermn/issues/129
-        self.GT_env = lmdb.open(
-            self.opt["dataroot_GT"],
-            readonly=True,
-            lock=False,
-            readahead=False,
-            meminit=False,
-        )
-        self.LR_env = lmdb.open(
-            self.opt["dataroot_LQ"],
-            readonly=True,
-            lock=False,
-            readahead=False,
-            meminit=False,
-        )
+        gt_by_name = {os.path.splitext(os.path.basename(p))[0]: p for p in GT_paths}
+        self.GT_paths = []
+        for lr_path in self.LR_paths:
+            name = os.path.splitext(os.path.basename(lr_path))[0]
+            gt_path = gt_by_name.get(name, gt_by_name.get(name.split('_')[0]))
+            if gt_path is None:
+                raise ValueError(f"No GT image in {opt['dataroot_GT']} for {lr_path}")
+            self.GT_paths.append(gt_path)
 
     def __getitem__(self, index):
-        index += self.skip
-        if self.opt["data_type"] == "lmdb":
-            if (self.GT_env is None) or (self.LR_env is None):
-                self._init_lmdb()
-
-        GT_path, LR_path = None, None
-
-        # get GT image
-        GT_path = self.GT_paths[index]
-        if self.opt["data_type"] == "lmdb":
-            resolution = [int(s) for s in self.GT_sizes[index].split("_")]
-        else:
-            resolution = None
-        img_GT = util.read_img(
-            self.GT_env, GT_path, resolution
-        )  # return: Numpy float32, HWC, BGR, [0,1]
-
-        # get LR image
-        if self.LR_paths:  # LR exist
-            LR_path = self.LR_paths[index]
-
-            if self.opt["data_type"] == "lmdb":
-                resolution = [int(s) for s in self.LR_sizes[index].split("_")]
-            else:
-                resolution = None
-            img_LR = util.read_img(self.LR_env, LR_path, resolution)
- 
-        if self.opt["phase"] == "train":
-            scale = self.opt["scale"] if self.opt["scale"] else 1
-            GT_size = self.opt["patch_size"]
-            LR_size = self.opt["patch_size"]
-            H, W, C = img_LR.shape
-            assert LR_size == GT_size // scale, "GT size does not match LR size"
-
-            # if img_GT.shape[0] != img_LR.shape[0]:
-            #     img_GT = img_GT.transpose(1, 0, 2)
-            # randomly crop
-            rnd_h = random.randint(0, max(0, H - LR_size))
-            rnd_w = random.randint(0, max(0, W - LR_size))
-            img_LR = img_LR[rnd_h : rnd_h + LR_size, rnd_w : rnd_w + LR_size, :]
-            rnd_h_GT, rnd_w_GT = int(rnd_h * scale), int(rnd_w * scale)
-            img_GT = img_GT[rnd_h_GT : rnd_h_GT + GT_size, rnd_w_GT : rnd_w_GT + GT_size, :]
-
-            # augmentation - flip, rotate
-
-            img_LR, img_GT = util.augment(
-                [img_LR, img_GT],
-                self.opt["use_flip"],
-                self.opt["use_rot"],
-                mode=self.opt["mode"],
-            )
-
-
-            if random.random() < 0.2:
-                img_GT = util.channel_convert(img_GT.shape[2], 'gray', [img_GT])[0]
-                img_LR = util.channel_convert(img_LR.shape[2], 'gray', [img_LR])[0]
-
-        # change color space if necessary
-        if self.opt["color"]:
-            img_LR = util.channel_convert(img_LR.shape[2], self.opt["color"], [img_LR])[0]
-            img_GT = util.channel_convert(img_GT.shape[2], self.opt["color"], [img_GT])[0]
-
-        # BGR to RGB, HWC to CHW, numpy to tensor
-        if img_GT.shape[2] == 3:
-            img_GT = img_GT[:, :, [2, 1, 0]]
-            img_LR = img_LR[:, :, [2, 1, 0]]
-        
-        # img_GT = img_GT[:512, :512, :]
-        # img_LR = img_LR[:512, :512, :]
-
-        lq4clip = util.clip_transform(img_LR)
-
-        img_GT = torch.from_numpy(np.ascontiguousarray(np.transpose(img_GT, (2, 0, 1)))).float()
-        img_LR = torch.from_numpy(np.ascontiguousarray(np.transpose(img_LR, (2, 0, 1)))).float()
-
-        return {"LQ": img_LR, "GT": img_GT, "LQ_clip": lq4clip, "LQ_path": LR_path, "GT_path": GT_path}
+        GT_path, LR_path = self.GT_paths[index], self.LR_paths[index]
+        img_GT = util.read_img(GT_path)  # Numpy float32, HWC, BGR, [0,1]
+        img_LR = util.read_img(LR_path)
+        return {"LQ": util.to_tensor(img_LR), "GT": util.to_tensor(img_GT), "LQ_path": LR_path, "GT_path": GT_path}
 
     def __len__(self):
-        return len(self.GT_paths) - self.skip
+        return len(self.LR_paths)

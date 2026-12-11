@@ -4,24 +4,19 @@ model: fadir
 restorer_opt: options/test_restorer.yml  # Stage-1 regression restorer (config + weights)
 distortion: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
 gpu_ids: [0]
-use_tiling: false
+use_tiling: false  # restore images larger than 300k pixels as four quadrants
+manual_seed: 0
 
 sde:
   max_sigma: 50
   T: 100
   schedule: cosine # linear, cosine
   eps: 0.005
-  sampling_mode: posterior # ode, sde or posterior
   # Inference mode (no retraining needed):
   #   Deterministic sampling (D.S.): gamma 0.0, rho 0.2   -> test_ds.yml
   #   Stochastic sampling   (S.S.): gamma 1.0, rho 0.05  <- this file
   gamma: 1.0  # sampling noise scale γ (0 = deterministic D.S., 1 = stochastic S.S.)
   rho: 0.05  # trajectory-anchoring strength ρ
-
-degradation:
-  # for denoising
-  sigma: 25
-  noise_type: G # Gaussian noise: G
 
 # test sets, defined in options/test_dataset.yml
 datasets: ["noisy_25", "rainy_L", "hazy", "low-light", "motion-blurry"]
@@ -29,7 +24,7 @@ datasets: ["noisy_25", "rainy_L", "hazy", "low-light", "motion-blurry"]
 #### network structures
 network_G:
   which_model_G: DiffusionUNet
-  amp_dtype: bfloat16     #  [float16, bfloat16, float32]
+  amp_dtype: bfloat16     #  [bfloat16, float32]
   setting:
     in_nc: 3
     out_nc: 3
@@ -37,13 +32,7 @@ network_G:
     ch_mult: [1, 2, 4, 8]
     spatial_transformer_layer: [3]
     context_dim: 512
-    use_degra_context: true
-    use_image_context: true
     deg_types: *deg_list
-    daclip_deg_emb: false
-
-    use_restorer: true
-    context_emb_shape: 1d2d_parallel
 
 #### path
 path:

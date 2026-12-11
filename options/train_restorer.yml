@@ -2,28 +2,14 @@
 name: fadir-restorer
 use_tb_logger: true
 model: restorer
-distortion: 
+distortion:
   train: &deg_list [motion-blurry,hazy,low-light,noisy_25,rainy_L]
   val: [motion-blurry,hazy,low-light,noisy_25,rainy_L]
 
-gpu_ids: [0]
+gpu_ids: [0]  # single-GPU training; with torchrun the GPUs come from the launcher
 find_unused_parameters: false
-crop_border: 0
+dataset_ratio: 10  # with torchrun, each epoch covers the training set this many times
 
-sde:
-  max_sigma: 50
-  T: 100
-  schedule: cosine # linear, cosine
-  eps: 0.005
-
-degradation: # for some synthetic dataset that only have GTs
-  # for denoising
-  sigma: 25
-  noise_type: G # Gaussian noise: G
-
-  # for super-resolution
-  scale: 4
-  
 #### datasets
 datasets:
   train:
@@ -31,79 +17,57 @@ datasets:
     mode: MD
     dataroot: ./datasets/train
 
-    use_shuffle: true
     n_workers: 8  # per GPU
-    batch_size: 64
-    num_crops: 1
+    batch_size: 64  # total over all GPUs
     patch_size: 256
     use_flip: true
     use_rot: true
-    color: RGB
-    normalize_01: false
   val:
     name: Val_Dataset
     mode: MD
     n_sample: 100
     dataroot: ./datasets/val
-    normalize_01: false
 
 #### network structures
 network_G:
   which_model_G: RestorerUNet
-  amp_dtype: bfloat16     #  [float16, bfloat16, float32]
+  amp_dtype: bfloat16     #  [bfloat16, float32]
   setting:
     in_nc: 3
     out_nc: 3
     nf: 64
     ch_mult: [1, 2, 4, 4]
-    use_film_block:
+    use_film_block:  # DA-FiLM in the encoder / middle / decoder blocks
       enc: true
-      mid: false
-      dec: false
-    use_moe:
-      enc: false
       mid: false
       dec: false
     spatial_transformer_layer: [3]    # [0, 1, 2, 3]
     deg_types: *deg_list
     transformer_depth: 1
-    in_ch_scale: 1
-    attn: true
 
 #### path
 path:
   root: ./
   pretrain_model_G: ~
-
   strict_load: true
-  resume_state: ~
 
 #### training settings: learning rate scheme, loss
 train:
-  optimizer: Adam # Adam, AdamW, Lion
+  optimizer: Adam # Adam, AdamW
   lr_G: !!float 1e-4
-  lr_scheme: TrueCosineAnnealingLR # MultiStepLR
+  lr_scheme: TrueCosineAnnealingLR
   beta1: 0.5
   beta2: 0.9
   lr_max_niter: 1400000
   niter: 1400000  # the released checkpoint is the final iteration (1.4M)
   warmup_iter: -1  # no warm up
-  lr_steps: [200000, 400000, 600000]
-  lr_gamma: 0.5
   eta_min: !!float 1e-6
-  val_use_tiling: false
-  tiling:
-    max_num_of_pixels: 300000   # Max images: (500x600)
-    tile_size: 360
   ema:
     beta: 0.9995
     update_every: 10
 
   # criterion
-  is_weighted: False
-  loss_type: l1                # l1, l2, smooth_l1
-  beta: 2e-2
-  weight: 1.0
+  loss_type: l1                # l1, l2
 
   manual_seed: 0
   val_freq: !!float 4e4

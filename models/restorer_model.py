@@ -5,131 +5,52 @@ import torch
 from torch.nn.parallel import DataParallel, DistributedDataParallel
 from ema_pytorch import EMA
 
-import models.lr_scheduler as lr_scheduler
 import models.networks as networks
-from models.optimizer import Lion
 from models.modules.loss import MatchingLoss
 
 from .base_model import BaseModel
 
 logger = logging.getLogger("base")
 
+
 class RestorerModel(BaseModel):
+    """Stage 1: the regression restorer."""
     def __init__(self, opt):
         super(RestorerModel, self).__init__(opt)
-        dtype_map = {
-            "float16": torch.float16,
-            "bfloat16": torch.bfloat16,
-            "float32": torch.float32,
-        }
-        self.amp_dtype = dtype_map[opt['network_G']['amp_dtype']]
-
-        if opt["dist"]:
-            self.rank = torch.distributed.get_rank()
-        else:
-            self.rank = -1
         train_opt = opt["train"]
 
         if self.rank != -1:
             self.device = torch.device(f"cuda:{torch.cuda.current_device()}")
-        
+
         self.model = networks.define_G(opt).to(self.device)
         num_params = sum(p.numel() for p in self.model.parameters())
-        print("Total parameters: {:.2f} M".format(num_params / 1e6))
         logger.info("Total parameters: {:.2f} M".format(num_params / 1e6))
-
         logger.info(self.model)
-        # opt["dist"] = False
+
         if opt["dist"]:
             self.model = DistributedDataParallel(
-                # self.model, device_ids=[torch.cuda.current_device()]
                 self.model, device_ids=[torch.cuda.current_device()], find_unused_parameters=opt["find_unused_parameters"]
             )
         else:
             self.model = DataParallel(self.model)
-        
+
         self.load()
 
         if self.is_train:
             self.model.train()
 
-            is_weighted = opt['train']['is_weighted']
-            loss_type = opt['train']['loss_type']
-            self.loss_fn = MatchingLoss(loss_type, is_weighted).to(self.device)
-
-            # optimizers
-            wd_G = train_opt["weight_decay_G"] if train_opt["weight_decay_G"] else 0
-            optim_params = []
-            for (
-                k,
-                v,
-            ) in self.model.named_parameters():  # can optimize for a part of the model
-                if v.requires_grad:
-                    optim_params.append(v)
-                else:
-                    if self.rank <= 0:
-                        logger.warning("Params [{:s}] will not optimize.".format(k))
-
-            if train_opt['optimizer'] == 'Adam':
-                self.optimizer = torch.optim.Adam(
-                    optim_params,
-                    lr=train_opt["lr_G"],
-                    weight_decay=wd_G,
-                    betas=(train_opt["beta1"], train_opt["beta2"]),
-                )
-            elif train_opt['optimizer'] == 'AdamW':
-                self.optimizer = torch.optim.AdamW(
-                    optim_params,
-                    lr=train_opt["lr_G"],
-                    weight_decay=wd_G,
-                    betas=(train_opt["beta1"], train_opt["beta2"]),
-                )
-            elif train_opt['optimizer'] == 'Lion':
-                self.optimizer = Lion(
-                    optim_params, 
-                    lr=train_opt["lr_G"],
-                    weight_decay=wd_G,
-                    betas=(train_opt["beta1"], train_opt["beta2"]),
-                )
-            else:
-                print('Not implemented optimizer, default using Adam!')
-
-            self.optimizers.append(self.optimizer)
-
-            # schedulers
-            if train_opt["lr_scheme"] == "MultiStepLR":
-                for optimizer in self.optimizers:
-                    self.schedulers.append(
-                        lr_scheduler.MultiStepLR_Restart(
-                            optimizer,
-                            train_opt["lr_steps"],
-                            restarts=train_opt["restarts"],
-                            weights=train_opt["restart_weights"],
-                            gamma=train_opt["lr_gamma"],
-                            clear_state=train_opt["clear_state"],
-                        )
-                    )
-            elif train_opt["lr_scheme"] == "TrueCosineAnnealingLR":
-                for optimizer in self.optimizers:
-                    self.schedulers.append(
-                        torch.optim.lr_scheduler.CosineAnnealingLR(
-                            optimizer, 
-                            T_max=train_opt["lr_max_niter"],
-                            eta_min=train_opt["eta_min"])
-                    ) 
-            else:
-                raise NotImplementedError("MultiStepLR learning rate scheme is enough.")
+            self.loss_fn = MatchingLoss(train_opt['loss_type']).to(self.device)
+            self.setup_optimizer(train_opt, train_opt["lr_max_niter"])
 
             self.ema = EMA(self.model, beta=train_opt["ema"]["beta"], update_every=train_opt["ema"]["update_every"]).to(self.device)
             self.log_dict = OrderedDict()
 
     def feed_data(self, input, target=None, deg_type=None):
-        self.input = input.to(self.device)    # noisy_state
-        if target is not None:
-            self.target = target.to(self.device)  # GT
+        self.input = input.to(self.device)    # LQ
+        self.target = target.to(self.device) if target is not None else None  # GT
         self.deg_type = deg_type
 
-    def optimize_parameters(self, step):
+    def optimize_parameters(self):
         self.optimizer.zero_grad()
 
         with torch.amp.autocast(device_type="cuda", dtype=self.amp_dtype):
@@ -144,35 +65,20 @@ class RestorerModel(BaseModel):
         self.log_dict["loss"] = loss.item()
 
     def test(self):
-
-        # print(self.device)
-        self.input = self.input.to(next(self.model.parameters()).device)
+        was_training = self.model.training
         self.model.eval()
-        # print(next(self.model.parameters()).device)
-        # print(self.input.device)
         with torch.no_grad():
             with torch.amp.autocast(device_type="cuda", dtype=self.amp_dtype):
-                # output = self.model(self.input * 2.0 - 1.0, deg_type=self.deg_type)
-                output, dec_feats, output_feat = self.model(self.input * 2.0 - 1.0, deg_type=self.deg_type, return_dec_feat=True)
-                # print(output_feat.shape)
+                output = self.model(self.input * 2.0 - 1.0, deg_type=self.deg_type)
                 self.output = (output + 1.0) / 2.0
-        
-        self.model.train()
-
-        # return self.output
-        return self.output, output_feat
+        self.model.train(was_training)
+        return self.output
 
     def load(self):
         load_path_G = self.opt["path"]["pretrain_model_G"]
         if load_path_G is not None:
             logger.info("Loading model for G [{:s}] ...".format(load_path_G))
             self.load_network(load_path_G, self.model, self.opt["path"]["strict_load"])
-
-    def get_last_layer(self):
-        return self.model.module.get_last_layer()
-
-    def get_current_log(self):
-        return self.log_dict
 
     def get_current_visuals(self, need_GT=True):
         out_dict = OrderedDict()
@@ -184,4 +90,4 @@ class RestorerModel(BaseModel):
 
     def save(self, iter_label):
         self.save_network(self.model, "G", iter_label)
-        self.save_network(self.ema.ema_model, "EMA", 'lastest')
+        self.save_network(self.ema.ema_model, "EMA", "latest")

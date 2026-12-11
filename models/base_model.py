@@ -1,9 +1,17 @@
+import logging
 import os
 from collections import OrderedDict
 
 import torch
 import torch.nn as nn
 from torch.nn.parallel import DistributedDataParallel
+
+logger = logging.getLogger("base")
+
+AMP_DTYPES = {
+    "bfloat16": torch.bfloat16,
+    "float32": torch.float32,
+}
 
 
 class BaseModel:
@@ -13,27 +21,29 @@ class BaseModel:
         self.is_train = opt["is_train"]
         self.schedulers = []
         self.optimizers = []
+        self.amp_dtype = AMP_DTYPES[opt["network_G"].get("amp_dtype") or "bfloat16"]
+        self.rank = torch.distributed.get_rank() if opt["dist"] else -1
 
-    def feed_data(self, data):
-        pass
+    def setup_optimizer(self, train_opt, total_iters):
+        """Adam / AdamW over all trainable parameters, with cosine annealing over `total_iters`."""
+        optim_params = [v for v in self.model.parameters() if v.requires_grad]
+        optimizers = {"Adam": torch.optim.Adam, "AdamW": torch.optim.AdamW}
+        if train_opt["optimizer"] not in optimizers:
+            raise NotImplementedError("Optimizer [{}] is not supported.".format(train_opt["optimizer"]))
+        self.optimizer = optimizers[train_opt["optimizer"]](
+            optim_params,
+            lr=train_opt["lr_G"],
+            weight_decay=train_opt["weight_decay_G"] or 0,
+            betas=(train_opt["beta1"], train_opt["beta2"]),
+        )
+        self.optimizers.append(self.optimizer)
 
-    def optimize_parameters(self):
-        pass
-
-    def get_current_visuals(self):
-        pass
-
-    def get_current_losses(self):
-        pass
-
-    def print_network(self):
-        pass
-
-    def save(self, label):
-        pass
-
-    def load(self):
-        pass
+        if train_opt["lr_scheme"] != "TrueCosineAnnealingLR":
+            raise NotImplementedError("LR scheme [{}] is not supported.".format(train_opt["lr_scheme"]))
+        for optimizer in self.optimizers:
+            self.schedulers.append(
+                torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=total_iters, eta_min=train_opt["eta_min"])
+            )
 
     def _set_lr(self, lr_groups_l):
         """set learning rate for warmup,
@@ -64,18 +74,10 @@ class BaseModel:
             self._set_lr(warm_up_lr_l)
 
     def get_current_learning_rate(self):
-        # return self.schedulers[0].get_lr()[0]
         return self.optimizers[0].param_groups[0]["lr"]
 
-    def get_network_description(self, network):
-        """Get the string and total parameters of the network"""
-        if isinstance(network, nn.DataParallel) or isinstance(
-            network, DistributedDataParallel
-        ):
-            network = network.module
-        s = str(network)
-        n = sum(map(lambda x: x.numel(), network.parameters()))
-        return s, n
+    def get_current_log(self):
+        return self.log_dict
 
     def save_network(self, network, network_label, iter_label):
         save_filename = "{}_{}.pth".format(iter_label, network_label)
@@ -94,7 +96,7 @@ class BaseModel:
             network, DistributedDataParallel
         ):
             network = network.module
-        load_net = torch.load(load_path)
+        load_net = torch.load(load_path, map_location="cpu")
         load_net_clean = OrderedDict()  # remove unnecessary 'module.'
         for k, v in load_net.items():
             if k.startswith("module."):
@@ -103,35 +105,6 @@ class BaseModel:
                 load_net_clean[k] = v
 
         incompatible = network.load_state_dict(load_net_clean, strict=strict)
-        # print("Missing keys:")
-        # for k in incompatible.missing_keys:
-        #     print("  ", k)
-        # print("Unexpected keys:")
-        # for k in incompatible.unexpected_keys:
-        #     print("  ", k)
-
-    def save_training_state(self, epoch, iter_step):
-        """Saves training state during training, which will be used for resuming"""
-        state = {"epoch": epoch, "iter": iter_step, "schedulers": [], "optimizers": []}
-        for s in self.schedulers:
-            state["schedulers"].append(s.state_dict())
-        for o in self.optimizers:
-            state["optimizers"].append(o.state_dict())
-        save_filename = "{}.state".format(iter_step)
-        save_path = os.path.join(self.opt["path"]["training_state"], save_filename)
-        torch.save(state, save_path)
-
-    def resume_training(self, resume_state):
-        """Resume the optimizers and schedulers for training"""
-        resume_optimizers = resume_state["optimizers"]
-        resume_schedulers = resume_state["schedulers"]
-        assert len(resume_optimizers) == len(
-            self.optimizers
-        ), "Wrong lengths of optimizers"
-        assert len(resume_schedulers) == len(
-            self.schedulers
-        ), "Wrong lengths of schedulers"
-        for i, o in enumerate(resume_optimizers):
-            self.optimizers[i].load_state_dict(o)
-        for i, s in enumerate(resume_schedulers):
-            self.schedulers[i].load_state_dict(s)
+        if incompatible.missing_keys or incompatible.unexpected_keys:
+            logger.warning("Missing keys: {}; unexpected keys: {}".format(
+                incompatible.missing_keys, incompatible.unexpected_keys))

@@ -1,8 +1,5 @@
-import logging
 import os
 import os.path as osp
-import sys
-import math
 
 import yaml
 
@@ -28,42 +25,18 @@ def parse(opt_path, is_train=True):
 
     opt["is_train"] = is_train
 
-    scale = 1
-    if opt['distortion'] == 'sr':
-        scale = opt['degradation']['scale']
-
-        ##### sr network ####
-        opt["network_G"]["setting"]["upscale"] = scale
-        # opt["network_G"]["setting"]["in_nc"] *= scale**2
-
     # datasets
     if not isinstance(opt["datasets"], list):
         for phase, dataset in opt["datasets"].items():
-            phase = phase.split("_")[0]
-            print(dataset)
-            dataset["phase"] = phase
-            dataset["scale"] = scale
+            dataset["phase"] = phase.split("_")[0]
             dataset["distortion"] = opt["distortion"]
-            
-            is_lmdb = False
-            if dataset.get("dataroot_GT", None) is not None:
-                dataset["dataroot_GT"] = osp.expanduser(dataset["dataroot_GT"])
-                if dataset["dataroot_GT"].endswith("lmdb"):
-                    is_lmdb = True
-            # if dataset.get('dataroot_GT_bg', None) is not None:
-            #     dataset['dataroot_GT_bg'] = osp.expanduser(dataset['dataroot_GT_bg'])
-            if dataset.get("dataroot_LQ", None) is not None:
-                dataset["dataroot_LQ"] = osp.expanduser(dataset["dataroot_LQ"])
-                if dataset["dataroot_LQ"].endswith("lmdb"):
-                    is_lmdb = True
-            dataset["data_type"] = "lmdb" if is_lmdb else "img"
-            if dataset["mode"].endswith("mc"):  # for memcached
-                dataset["data_type"] = "mc"
-                dataset["mode"] = dataset["mode"].replace("_mc", "")
+            for key in ("dataroot", "dataroot_GT", "dataroot_LQ"):
+                if dataset.get(key) is not None:
+                    dataset[key] = osp.expanduser(dataset[key])
 
     # path
     for key, path in opt["path"].items():
-        if path and key in opt["path"] and key != "strict_load":
+        if path and key != "strict_load":
             opt["path"][key] = osp.expanduser(path)
     if is_train:
         opt["path"]["timestamp"] = get_timestamp()
@@ -71,21 +44,13 @@ def parse(opt_path, is_train=True):
             opt["path"]["root"], "experiments", f"{opt['name']}_{opt['path']['timestamp']}"
         )
         opt["path"]["experiments_root"] = experiments_root
-        print(experiments_root)
         opt["path"]["models"] = osp.join(experiments_root, "models")
-        opt["path"]["training_state"] = osp.join(experiments_root, "training_state")
         opt["path"]["log"] = experiments_root
         opt["path"]["val_images"] = osp.join(experiments_root, "val_images")
-
-        # change some options for debug mode
-        if "debug" in opt["name"]:
-            opt["train"]["val_freq"] = 8
-            opt["logger"]["print_freq"] = 1
-            opt["logger"]["save_checkpoint_freq"] = 8
     else:  # test
         results_root = osp.join(opt["path"]["root"], "results", f"{opt['name']}_{get_timestamp()}")
-        opt["path"]["results_root"] = osp.join(results_root)
-        opt["path"]["log"] = osp.join(results_root)
+        opt["path"]["results_root"] = results_root
+        opt["path"]["log"] = results_root
 
     return opt
 
@@ -119,26 +84,3 @@ def dict_to_nonedict(opt):
         return [dict_to_nonedict(sub_opt) for sub_opt in opt]
     else:
         return opt
-
-
-def check_resume(opt, resume_iter):
-    """Check resume states and pretrain_model paths"""
-    logger = logging.getLogger("base")
-    if opt["path"]["resume_state"]:
-        if (
-            opt["path"].get("pretrain_model_G", None) is not None
-            or opt["path"].get("pretrain_model_D", None) is not None
-        ):
-            logger.warning(
-                "pretrain_model path will be ignored when resuming training."
-            )
-
-        opt["path"]["pretrain_model_G"] = osp.join(
-            opt["path"]["models"], "{}_G.pth".format(resume_iter)
-        )
-        logger.info("Set [pretrain_model_G] to " + opt["path"]["pretrain_model_G"])
-        if "gan" in opt["model"]:
-            opt["path"]["pretrain_model_D"] = osp.join(
-                opt["path"]["models"], "{}_D.pth".format(resume_iter)
-            )
-            logger.info("Set [pretrain_model_D] to " + opt["path"]["pretrain_model_D"])
