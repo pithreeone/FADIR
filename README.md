@@ -1,5 +1,7 @@
 # FADIR: Fidelity-Aware Diffusion for All-in-One Image Restoration
 
+[**Project Page**](https://pithreeone.github.io/FADIR/)
+
 Official code for the AAAI 2027 paper **"Fidelity-Aware Diffusion for All-in-One Image
 Restoration"**.
 
@@ -27,6 +29,19 @@ average **PSNR 31.12 dB / SSIM 0.924** under deterministic sampling and **LPIPS
 
 *Selected crops from the test sets. D.S. and S.S. are the same trained model
 sampled with γ = 0 and γ = 1.*
+
+## News
+
+- **[2026-12-11]** [Project page](https://pithreeone.github.io/FADIR/) is online, with interactive comparisons.
+- **[2026-12-10]** Code is released.
+- **[2026-11-30]** FADIR is accepted to AAAI 2027.
+
+## TODO
+
+- [x] Release code
+- [ ] Release paper on arXiv
+- [ ] Release pretrained checkpoints
+- [x] Release project page
 
 ## Repository structure
 
@@ -198,6 +213,7 @@ If you find this work useful, please cite:
 ```bibtex
 @inproceedings{fadir,
   title     = {Fidelity-Aware Diffusion for All-in-One Image Restoration},
+  author    = {Chen, Yan-Ting and Xu, Yu-Syuan and Chen, Hao-Wei and Kuo, Hsien-Kai and Lee, Chun-Yi},
   booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
   year      = {2027}
 }
