@@ -2,6 +2,18 @@
 
 [**Project Page**](https://pithreeone.github.io/FADIR/)
 
+<p align="center">
+  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_dehazing.webp" alt="Dehazing" width="32%"></a>
+  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_deraining.webp" alt="Deraining" width="32%"></a>
+  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_denoising.webp" alt="Denoising" width="32%"></a>
+  <br>
+  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_deblurring.webp" alt="Deblurring" width="32%"></a>
+  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_lowlight.webp" alt="Low-light enhancement" width="32%"></a>
+</p>
+
+*Each clip compares Input with FADIR (D.S., γ = 0), then D.S. (γ = 0) with S.S. (γ = 1).
+Drag the divider and the γ slider yourself on the [project page](https://pithreeone.github.io/FADIR/).*
+
 Official code for the AAAI 2027 paper **"Fidelity-Aware Diffusion for All-in-One Image
 Restoration"**.
 
