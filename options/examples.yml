@@ -1,0 +1,23 @@
+##### Two sample images per task (examples/), for a quick check without downloading the datasets:
+#   python test.py --opt=options/test_ds.yml --dataset_path=options/examples.yml
+# The images come from the test sets below; see README for their sources.
+noisy_25:   # CBSD68, sigma = 25 (seed 0)
+  mode: LQGT
+  dataroot_GT: ./examples/noisy_25/GT
+  dataroot_LQ: ./examples/noisy_25/LQ
+rainy_L:    # Rain100L
+  mode: LQGT
+  dataroot_GT: ./examples/rainy_L/GT
+  dataroot_LQ: ./examples/rainy_L/LQ
+hazy:       # SOTS-Outdoor
+  mode: LQGT
+  dataroot_GT: ./examples/hazy/GT
+  dataroot_LQ: ./examples/hazy/LQ
+low-light:  # LOL
+  mode: LQGT
+  dataroot_GT: ./examples/low-light/GT
+  dataroot_LQ: ./examples/low-light/LQ
+motion-blurry:  # GoPro
+  mode: LQGT
+  dataroot_GT: ./examples/motion-blurry/GT
+  dataroot_LQ: ./examples/motion-blurry/LQ

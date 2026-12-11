@@ -57,7 +57,8 @@ sampled with γ = 0 and γ = 1.*
 - `train_diffusion.py` — **Stage 2**: fidelity-aware diffusion (CA-TB context, trajectory anchoring, controllable sampling)
 - [options](options/) — YAML configuration files
 - `models/`, `data/`, `utils/` — network architectures, data loading, and helpers
-- [scripts](scripts/) — data-preparation helpers
+- [scripts](scripts/) — data preparation (`prepare_datasets.py` downloads and arranges all datasets)
+- [examples](examples/) — two test images per task for a quick check
 
 ## Installation
 
@@ -82,14 +83,35 @@ The code was developed and tested with the following setup:
 See [`requirements.txt`](requirements.txt) for the complete package list.
 Multi-GPU training uses `torchrun` (PyTorch distributed).
 
+## Quick start
+
+After downloading the [pretrained models](#pretrained-models), restore the sample
+images in [`examples/`](examples/) (two per task, with ground truth) without
+downloading any dataset:
+
+```bash
+python test.py --opt=options/test_ds.yml --dataset_path=options/examples.yml
+```
+
+Results and the log, with PSNR / SSIM / LPIPS per image, are written to
+`results/fadir-ds_<timestamp>/`.
+
 ## Dataset preparation
 
 All commands are run from the repository root, and paths in `options/*.yml` are
-relative to it. Place (or symlink) your data there as `datasets/`:
+relative to it. The script below downloads every dataset from its original
+source (or the mirror its authors link to) and arranges it as `datasets/`:
 
 ```bash
-ln -s /path/to/your/datasets datasets
+python scripts/prepare_datasets.py               # test sets only (~10 GB download, ~2.7 GB on disk)
+python scripts/prepare_datasets.py --split all   # + training and validation sets (~25 GB download)
 ```
+
+The datasets are not redistributed here; their original licenses and terms of
+use apply. If a host refuses an automated download, the script prints the URL;
+save the file under `datasets/_downloads/` and run it again. Extracting WED
+(training split only) needs a RAR extractor, e.g. `conda install -c conda-forge libarchive`.
+To use data you already have, place (or symlink) it as `datasets/` in the layout below.
 
 | Task | Training | Testing | Source |
 |---|---|---|---|
@@ -109,7 +131,7 @@ datasets
 |  |--noisy_25       |--GT                    # noise is added on the fly
 |  |--motion-blurry  |--LQ  |--GT
 |  |--low-light      |--LQ  |--GT
-|--val               # <task>/{LQ,GT}, e.g. a held-out split; only used to monitor training
+|--val               # <task>/{LQ,GT}; only used to monitor training
 |  |--hazy  |--rainy_L  |--noisy_25  |--motion-blurry  |--low-light
 |--test
    |--SOTS_outdoor        |--IN     |--GT
@@ -119,19 +141,19 @@ datasets
    |--LOL                 |--low    |--high
 ```
 
-Training and validation pairs are matched by file name (`LQ` ↔ `GT`); for
-SOTS, several hazy images share one clear image and are matched by the name
-prefix. Use the SOTS **outdoor** split with the PNG ground truth.
+Pairs are matched by file name (`LQ` ↔ `GT`); for OTS and SOTS, several hazy
+images share one clear image and are matched by the name prefix. Use the SOTS
+**outdoor** split with the PNG ground truth. Rain100L is cropped from 481×321 to
+480×320. `val/` holds the five test sets (the script builds it from `test/` with
+hard links); it is only used to monitor training.
 
-The noisy test images are synthesized from the clean CBSD68 images:
+The noisy test images are synthesized from the clean CBSD68 images (seed 0;
+`prepare_datasets.py` runs this for you):
 
 ```bash
 python scripts/generate_LQ.py --input datasets/test/denoising_testsets/CBSD68 \
     --output datasets/test/denoising_testsets/CBSD68_25 --sigma 25
 ```
-
-Because the noise is random, denoising scores can differ slightly from the
-paper.
 
 ## Training
 
@@ -159,6 +181,11 @@ restorer checkpoint (default: the released `pretrained/fadir_restorer.pth`), the
 torchrun --nproc_per_node=2 --master_port=4444 train_diffusion.py --opt=options/train_diffusion.yml --launcher pytorch
 ```
 
+Both stages write checkpoints, logs, and validation images to
+`experiments/<name>_<timestamp>/`: `models/<iter>_G.pth` every
+`save_checkpoint_freq` iterations, `latest_G.pth` at the end, and the EMA weights
+as `latest_EMA.pth`. Without `--launcher pytorch`, training runs on a single GPU.
+
 ## Pretrained models
 
 | Model ([Hugging Face](https://huggingface.co/pithreeone/FADIR)) | File | Size |
@@ -183,7 +210,8 @@ python test.py --opt=options/test_ds.yml   # deterministic sampling (D.S.)
 python test.py --opt=options/test_ss.yml   # stochastic sampling (S.S.)
 ```
 
-Metrics are written to the log under `results/<name>/`. The two configs differ
+Metrics are written to the log under `results/<name>_<timestamp>/`, next to the
+restored images. The two configs differ
 only in the inference-time settings of the `sde:` block, the sampling noise
 scale γ (`gamma`) and the trajectory-anchoring strength ρ (`rho`):
 
@@ -204,7 +232,16 @@ Expected results (PSNR / SSIM / LPIPS):
 | D.S. | 32.35 / 0.981 / 0.011 | 37.44 / 0.980 / 0.014 | 31.44 / 0.884 / 0.133 | 30.82 / 0.911 / 0.131 | 23.54 / 0.866 / 0.113 | 31.12 / 0.924 / 0.080 |
 | S.S. | 32.09 / 0.978 / 0.011 | 36.74 / 0.976 / 0.015 | 29.85 / 0.852 / 0.084 | 29.85 / 0.891 / 0.095 | 23.59 / 0.855 / 0.091 | 30.42 / 0.910 / 0.059 |
 
-S.S. draws fresh noise at every step, so its numbers can vary slightly between runs.
+The CBSD68 column uses the paper's noisy images. With the `CBSD68_25` generated
+by `prepare_datasets.py` (seed 0), CBSD68 gives 31.37 / 0.884 / 0.135 (D.S.) and
+29.81 / 0.852 / 0.086 (S.S.). S.S. draws fresh noise at every step; the configs
+fix `manual_seed`, so its numbers can still vary slightly across GPUs and
+library versions.
+
+To restore your own images, add an entry with `mode: LQ` and only `dataroot_LQ`
+to a dataset file like `options/test_dataset.yml`, named after the degradation
+type (`hazy`, `rainy_L`, `noisy_25`, `motion-blurry` or `low-light`), and pass it
+with `--dataset_path`. `--deg_type` overrides the type for every test set.
 
 ### Scope
 
