@@ -3,12 +3,7 @@
 [**Project Page**](https://pithreeone.github.io/FADIR/)
 
 <p align="center">
-  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_dehazing.webp" alt="Dehazing" width="32%"></a>
-  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_deraining.webp" alt="Deraining" width="32%"></a>
-  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_denoising.webp" alt="Denoising" width="32%"></a>
-  <br>
-  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_deblurring.webp" alt="Deblurring" width="32%"></a>
-  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser_lowlight.webp" alt="Low-light enhancement" width="32%"></a>
+  <a href="https://pithreeone.github.io/FADIR/"><img src="https://pithreeone.github.io/FADIR/assets/teaser.webp" alt="FADIR on dehazing, deraining, denoising, deblurring and low-light enhancement"></a>
 </p>
 
 *Each clip compares Input with FADIR (D.S., γ = 0), then D.S. (γ = 0) with S.S. (γ = 1).
