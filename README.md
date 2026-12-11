@@ -94,7 +94,7 @@ ln -s /path/to/your/datasets datasets
 | Task | Training | Testing | Source |
 |---|---|---|---|
 | Dehazing | RESIDE OTS (72,135) | SOTS-Outdoor (500) | [RESIDE](https://sites.google.com/view/reside-dehaze-datasets) |
-| Deraining | RainTrainL (200) | Rain100L (100) | [JORDER](https://www.icst.pku.edu.cn/struct/Projects/joint_rain_removal.html) |
+| Deraining | RainTrainL (200) | Rain100L (100) | JORDER |
 | Denoising | BSD400 + WED (5,144) | CBSD68, σ = 25 (68) | [BSDS](https://www2.eecs.berkeley.edu/Research/Projects/CS/vision/bsds/), [WED](https://ece.uwaterloo.ca/~k29ma/exploration/) |
 | Deblurring | GoPro (2,103) | GoPro (1,111) | [GoPro](https://seungjunnah.github.io/Datasets/gopro) |
 | Low-light | LOL (485) | LOL (15) | [LOL](https://daooshee.github.io/BMVC2018website/) |
