@@ -47,7 +47,7 @@ sampled with γ = 0 and γ = 1.*
 
 - [x] Release code
 - [ ] Release paper on arXiv
-- [ ] Release pretrained checkpoints
+- [x] Release pretrained checkpoints
 - [x] Release project page
 
 ## Repository structure
